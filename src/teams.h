@@ -1,9 +1,9 @@
 #ifndef TEAMS_H
 #define TEAMS_H
-#define NTEAMS 31
-#define NCLUBS 29
-#define T_LENDAS 29
-#define T_IMORTAIS 30
+#define NTEAMS 38
+#define NCLUBS 36
+#define T_LENDAS 36
+#define T_IMORTAIS 37
 #define TEAMS_INIT { \
   { "TRICOLOR", "TRI", KIT_C1, {0}, 0, 4, { 150, 30, 60, 255 }, KIT_GK }, \
   { "VERDAO", "VRD", KIT_C2, { KIT_C2, KIT_NPALM }, 2, 5, { 20, 130, 60, 255 }, KIT_GK }, \
@@ -34,6 +34,13 @@
   { "FENIX", "FEN", KIT_GENL, { KIT_GENL }, 1, 4, { 190, 30, 40, 255 }, KIT_GKP }, \
   { "MARFIM", "MAR", KIT_GENB, { KIT_GENB }, 1, 3, { 235, 225, 190, 255 }, KIT_GKG }, \
   { "LARANJEIRAS", "LAR", KIT_GENO, { KIT_GENO }, 1, 3, { 240, 130, 30, 255 }, KIT_GKP }, \
+  { "SELVA", "SEL", KIT_N11A, { KIT_N11A, KIT_N11B }, 2, 3, { 50, 170, 110, 255 }, KIT_GKG }, \
+  { "ESTRELAS", "EST", KIT_NEW0 + 0, { KIT_NEW0 + 0, KIT_NEW0 + 1, KIT_NEW0 + 2, KIT_NEW0 + 3, KIT_NEW0 + 4 }, 5, 4, { 250, 200, 40, 255 }, KIT_GKG }, \
+  { "PANTERAS", "PAN", KIT_NEW0 + 5, { KIT_NEW0 + 5, KIT_NEW0 + 6, KIT_NEW0 + 7, KIT_NEW0 + 8, KIT_NEW0 + 9 }, 5, 3, { 225, 50, 140, 255 }, KIT_GKO }, \
+  { "TORMENTA", "TRM", KIT_NEW0 + 10, { KIT_NEW0 + 10, KIT_NEW0 + 11, KIT_NEW0 + 12, KIT_NEW0 + 13, KIT_NEW0 + 14 }, 5, 5, { 28, 48, 130, 255 }, KIT_GKP }, \
+  { "CAIMANS", "CAI", KIT_NEW0 + 15, { KIT_NEW0 + 15, KIT_NEW0 + 16, KIT_NEW0 + 17, KIT_NEW0 + 18, KIT_NEW0 + 19 }, 5, 2, { 130, 205, 40, 255 }, KIT_GKG }, \
+  { "TOUROS", "TOU", KIT_NEW0 + 20, { KIT_NEW0 + 20, KIT_NEW0 + 21, KIT_NEW0 + 22, KIT_NEW0 + 23, KIT_NEW0 + 24 }, 5, 3, { 235, 235, 235, 255 }, KIT_GKO }, \
+  { "POLARES", "POL", KIT_NEW0 + 25, { KIT_NEW0 + 25, KIT_NEW0 + 26, KIT_NEW0 + 27, KIT_NEW0 + 28, KIT_NEW0 + 29 }, 5, 4, { 150, 205, 245, 255 }, KIT_GKP }, \
   { "LENDAS", "LEN", KIT_C4, { KIT_PELE, KIT_MESSI, KIT_NEYMAR, KIT_CR7, KIT_MARA }, 5, 5, { 255, 215, 60, 255 }, KIT_GK }, \
   { "IMORTAIS", "IMO", KIT_CR7R, { KIT_CR7R, KIT_PELE2, KIT_MARA2, KIT_CRUYFF, KIT_BECK }, 5, 5, { 250, 250, 250, 255 }, KIT_GK } }
 #endif

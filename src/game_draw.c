@@ -14,10 +14,24 @@ static void wrect(float x, float y, float w, float h, Col c) {
 }
 static void wdot(float x, float y, Col c) { wrect(x - 1, y - 1, 3, 3, c); }
 static void wcircle(float cx, float cy, float r, Col c, float a0, float a1) {
-  for (int i = 0; i <= 180; i++) {
-    float a = a0 + (a1 - a0) * i / 180.0f;
+  int n = (int)(fabsf(a1 - a0) * r / 2.2f) + 4;       /* passos pelo comprimento do arco */
+  float sx, sy;
+  toScreen(cx, cy, &sx, &sy);                          /* nada visivel: nem calcula */
+  if (sx + r + 4 < 0 || sx - r - 4 > SW || sy + r + 4 < 0 || sy - r - 4 > SH) return;
+  for (int i = 0; i <= n; i++) {
+    float a = a0 + (a1 - a0) * i / (float)n;
     wdot(cx + r * cosf(a), cy + r * sinf(a), c);
   }
+}
+/* circulo/arco de raio 120 do campo grande: uma textura em vez de centenas de retangulos.
+   side: 0 inteiro, 1 arco da direita (area esquerda), 2 arco da esquerda (area direita) */
+static void wring120(float cx, float cy, int side, Col c) {
+  if (T_RING < 0) { wcircle(cx, cy, 120, c, side == 0 ? 0 : (side == 1 ? -0.9f : 3.14159f - 0.9f), side == 0 ? 6.2832f : (side == 1 ? 0.9f : 3.14159f + 0.9f)); return; }
+  float sx, sy; toScreen(cx - 128, cy - 128, &sx, &sy);
+  int x = (int)floorf(sx), y = (int)floorf(sy);
+  if (side == 0) { if (x > SW || y > SH || x + 256 < 0 || y + 256 < 0) return; plat_blit(T_RING, 0, 0, 256, 256, x, y, c.r, c.g, c.b, 255); }
+  else if (side == 1) { if (x + 202 > SW || x + 252 < 0 || y > SH || y + 226 < 0) return; plat_blit(T_RING, 202, 30, 50, 196, x + 202, y + 30, c.r, c.g, c.b, 255); }
+  else { if (x + 6 > SW || x + 56 < 0 || y > SH || y + 226 < 0) return; plat_blit(T_RING, 6, 30, 50, 196, x + 6, y + 30, c.r, c.g, c.b, 255); }
 }
 
 typedef struct { Col a, b, out, board, line; int pat, tr, tg, tb; } Theme;
@@ -69,7 +83,7 @@ static void drawBigPitch(void) {
   wrect(0, 0, FL, 3, line); wrect(0, FW - 3, FL, 3, line);
   wrect(0, 0, 3, FW, line); wrect(FL - 3, 0, 3, FW, line);
   wrect(FL / 2 - 1, 0, 3, FW, line);
-  wcircle(FL / 2, FW / 2, 120, line, 0, 6.2832f);
+  wring120(FL / 2, FW / 2, 0, line);
   wdot(FL / 2, FW / 2, line); wrect(FL / 2 - 3, FW / 2 - 3, 7, 7, line);
   float pa = 250, pw = FW * 0.3f, ga = 90, gw = (GOAL_Y2 - GOAL_Y1) * 0.65f + 40;
   for (int s = 0; s < 2; s++) {
@@ -80,7 +94,7 @@ static void drawBigPitch(void) {
     wrect((s == 0) ? ga - 3 : FL - ga, FW / 2 - gw, 3, gw * 2, line);
     float spx = (s == 0) ? 180 : FL - 180;
     wrect(spx - 3, FW / 2 - 3, 7, 7, line);
-    if (s == 0) wcircle(spx, FW / 2, 120, line, -0.9f, 0.9f); else wcircle(spx, FW / 2, 120, line, 3.14159f - 0.9f, 3.14159f + 0.9f);
+    wring120(spx, FW / 2, s == 0 ? 1 : 2, line);
     /* gol: rede e traves */
     float nx = (s == 0) ? -46.0f : FL;
     wrect(nx, GOAL_Y1, 46, GOAL_Y2 - GOAL_Y1, COL(220, 220, 220, 110));
@@ -121,6 +135,7 @@ static int cmpItem(const void *a, const void *b) {
 void drawHUD(void) {
   char buf[96];
   box(150, 0, 180, 22, COL(0, 0, 0, 170));
+  drawCrest(M.team[1], 134, 3, 15); drawCrest(M.team[2], 332, 3, 15);
   const Team *t1 = &TEAMS[M.team[1]], *t2 = &TEAMS[M.team[2]];
   if (M.training) {
     snprintf(buf, sizeof buf, "TREINO  GOLS: %d", M.score[1]);
@@ -195,14 +210,15 @@ void drawMatchView(void) {
       toScreen(p->x, p->y, &sx, &sy);
       if (sx < -30 || sx > SW + 30 || sy < -10 || sy > SH + 60) continue;
       float sc = spriteScale(p->y);
-      drawFrameS(FR_SHADOW, sx, sy, sc);
-      drawFrameS((p->t == 1) ? FR_RING_H : FR_RING_A, sx, sy, sc);
+      drawFrameS((p->t == 1) ? FR_SHRING_H : FR_SHRING_A, sx, sy, sc);
       int fi = 0, oy = 0;
       if (p->moving) { int ph = (p->anim / 7) % 2; fi = ph == 0 ? 1 : 2; oy = -ph; }
       if (p->gk) { if (p->da > 0) { fi = 3; oy = 0; } }
       else if (p->ka > 0) fi = 3;
       if (p->stun > 0) { fi = 0; oy = 1; }
       float hop = 0;
+      if (p->skill > 0 && !p->gk) { fi = 1 + ((p->skill / 3) % 2); hop = 2.0f * sc; }
+      if (p->ha > 0) { fi = 3; hop = sinf((18 - p->ha) / 18.0f * 3.1416f) * 7.0f * sc; }
       if (M.state == ST_GOAL && p == M.ball.lastp && p->t == M.scorer && !p->gk) { fi = 4; hop = fabsf(sinf(M.st * 0.22f)) * 7.0f * sc; }
       drawKitS(p->kit, fi, sx, sy + oy * sc - hop, sc);
       if (p == M.ctrl && M.state != ST_GOAL) drawFrameS(FR_ARROW, sx, sy - 5 * sc + (M.hf / 8) % 2, sc);
@@ -211,7 +227,7 @@ void drawMatchView(void) {
   if (M.ctrl && M.charge > 0) {
     float sx, sy; toScreen(M.ctrl->x, M.ctrl->y, &sx, &sy);
     box((int)sx - 15, (int)sy + 3, 30, 4, C_BLACK);
-    box((int)sx - 14, (int)sy + 4, (int)(28 * M.charge), 2, (M.charge > 0.85f) ? C_RED : C_GREEN);
+    box((int)sx - 14, (int)sy + 4, (int)(28 * M.charge), 2, M.curve ? COL(90, 200, 255, 255) : ((M.charge > 0.85f) ? C_RED : C_GREEN));
   }
   if (M.ctrl && M.state != ST_GOAL) {
     char nb[48];

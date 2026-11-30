@@ -12,7 +12,7 @@ void plat_blit(int tex, int sx, int sy, int w, int h, int dx, int dy, int r, int
   if (tex < 0) { *(volatile int *)0 = 1; }
 }
 void plat_blit_flip(int tex, int sx, int sy, int w, int h, int dx, int dy, int flip) { TEST_BLITS++; if (tex < 0) { *(volatile int *)0 = 1; } }
-void plat_blit_scaled(int tex, int sx, int sy, int w, int h, int dx, int dy, int dw, int dh, int flip) { TEST_BLITS++; if (tex < 0) { *(volatile int *)0 = 1; } if (dw < 1 || dh < 1 || dw > 120 || dh > 120) { *(volatile int *)0 = 1; } }
+void plat_blit_scaled(int tex, int sx, int sy, int w, int h, int dx, int dy, int dw, int dh, int flip) { TEST_BLITS++; if (tex < 0) { *(volatile int *)0 = 1; } if (dw < 1 || dh < 1 || dw > 600 || dh > 400) { *(volatile int *)0 = 1; } }
 void plat_rect(int x, int y, int w, int h, int r, int g, int b, int a) { TEST_RECTS++; }
 void plat_clear(int r, int g, int b) {}
 void plat_present(void) {}

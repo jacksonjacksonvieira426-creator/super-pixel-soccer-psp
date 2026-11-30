@@ -22,6 +22,7 @@ int main(void) {
     }
   }
   printf("faltas=%d amarelos=%d vermelhos=%d penaltis=%d\n", dbgFouls, dbgYellows, dbgReds, dbgPens);
+  printf("cabeceios=%d gingados=%d dribles=%d cruzamentos=%d efeito=%d profundidade=%d\n", dbgHeaders, dbgSkills, dbgDodges, dbgCrosses, dbgCurves, dbgThrough);
   printf("frames=%ld blits=%ld rects=%ld\n", frames, TEST_BLITS, TEST_RECTS);
   for (int i = 0; i < 12; i++) printf("cena%d=%d ", i, seen[i]);
   printf("\n");

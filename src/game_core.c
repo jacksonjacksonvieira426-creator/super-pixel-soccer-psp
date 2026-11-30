@@ -6,11 +6,17 @@ Match M;
 Opt OPT = { 2, 2, 1, 0, 1, 0, 0, 1, 1 };
 Tac UserTac = { 1, 1, 1, 0 };
 int SCENE = SC_TITLE, TICK = 0, UserForm = 0, NextRule = 0, NextChal = -1;
+int T_CRESTS = -1, T_MAINBG = -1, T_TITLEBG[2] = { -1, -1 }, T_TRAINBG = -1, T_OFFICE = -1, T_OFFICE_DARK = -1;
+int LEAGUE_OF[NTEAMS];
+const char *LEAGUE_NAMES[3] = { "SERIE OURO", "SERIE PRATA", "SERIE BRONZE" };
+int T_ATLAS3 = -1, T_RING = -1;
 int T_ATLAS = -1, T_ATLAS2 = -1, T_BG[14] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 }, T_STAND = -1, T_BG_COURT = -1, T_TITLE = -1, T_FONT = -1, T_COACH = -1, T_MENU = -1;
 int T_CROWD[4] = { -1, -1, -1, -1 };
 int S_KICK = -1, S_WHISTLE = -1, S_GOAL = -1, S_POST = -1, S_CHEER = -1, S_MUSIC = -1, S_AMB = -1;
 Result RES;
 int dbgFouls = 0, dbgReds = 0, dbgYellows = 0, dbgPens = 0, dbgAllAI = 0, dbgOffside = 0, dbgReplays = 0;
+int dbgHeaders = 0, dbgSkills = 0, dbgDodges = 0, dbgCurves = 0, dbgCurveGoals = 0, dbgThrough = 0, dbgCrosses = 0;
+static int curveLive = 0;                /* a bola em jogo saiu de um chute colocado (so para estatistica de teste) */
 int clampi(int v, int a, int b) { return v < a ? a : (v > b ? b : v); }
 
 Team TEAMS[NTEAMS] = TEAMS_INIT;
@@ -125,10 +131,17 @@ void drawFrame(const short *fr, float x, float y) {
   if (T_ATLAS < 0) return;
   plat_blit(T_ATLAS, fr[0], fr[1], 40, 40, (int)floorf(x - 20), (int)floorf(y - 39), 255, 255, 255, 255);
 }
+/* kits novos (>= KIT_NEW0) ficam no atlas3 com so 2 poses: parado e corrida (chute/defesa usam a corrida) */
+static const short *kitFrame(int kit, int fi) {
+  static const unsigned char pose3[5] = { 0, 1, 1, 1, 0 };
+  if (kit >= KIT_NEW0) return KFR3[kit - KIT_NEW0][pose3[fi]];
+  return KFR[kit][fi];
+}
+static int kitTex(int kit) { return (kit >= KIT_NEW0) ? T_ATLAS3 : (KATLAS[kit] ? T_ATLAS2 : T_ATLAS); }
 void drawKit(int kit, int fi, float x, float y) {
-  int tex = KATLAS[kit] ? T_ATLAS2 : T_ATLAS;
+  int tex = kitTex(kit);
   if (tex < 0) return;
-  const short *fr = KFR[kit][fi];
+  const short *fr = kitFrame(kit, fi);
   plat_blit_flip(tex, fr[0], fr[1], 40, 40, (int)floorf(x - 20), (int)floorf(y - 39), fi == 2);
 }
 void drawFrameS(const short *fr, float x, float y, float s) {
@@ -137,11 +150,25 @@ void drawFrameS(const short *fr, float x, float y, float s) {
   plat_blit_scaled(T_ATLAS, fr[0], fr[1], 40, 40, (int)floorf(x - 20 * s), (int)floorf(y - 39 * s), dw, dh, 0);
 }
 void drawKitS(int kit, int fi, float x, float y, float s) {
-  int tex = KATLAS[kit] ? T_ATLAS2 : T_ATLAS;
+  int tex = kitTex(kit);
   if (tex < 0) return;
-  const short *fr = KFR[kit][fi];
+  const short *fr = kitFrame(kit, fi);
   int dw = (int)(40 * s + 0.5f), dh = dw;
   plat_blit_scaled(tex, fr[0], fr[1], 40, 40, (int)floorf(x - 20 * s), (int)floorf(y - 39 * s), dw, dh, fi == 2);
+}
+void drawCrest(int team, float x, float y, int size) {
+  if (T_CRESTS < 0 || team < 0 || team >= NTEAMS) return;
+  plat_blit_scaled(T_CRESTS, (team % 8) * 32, (team / 8) * 32, 32, 32, (int)x, (int)y, size, size, 0);
+}
+/* tres divisoes de 12 clubes, por forca */
+void initLeagues(void) {
+  int idx[NCLUBS];
+  for (int i = 0; i < NCLUBS; i++) idx[i] = i;
+  for (int i = 0; i < NCLUBS - 1; i++)
+    for (int j = i + 1; j < NCLUBS; j++)
+      if (TEAMS[idx[j]].str > TEAMS[idx[i]].str) { int t = idx[i]; idx[i] = idx[j]; idx[j] = t; }
+  for (int r = 0; r < NCLUBS; r++) LEAGUE_OF[idx[r]] = clampi(r / 12, 0, 2);
+  LEAGUE_OF[T_LENDAS] = 0; LEAGUE_OF[T_IMORTAIS] = 0;
 }
 void playSnd(int id) { if (OPT.sound && id >= 0) plat_snd_play(id); }
 
@@ -276,7 +303,7 @@ static void aiTactic(Tac *t, int str) {
 }
 
 void newMatch(int t1, int t2, int futsal, int training, int trainKit, int mode) {
-  memset(&M, 0, sizeof(M));
+  memset(&M, 0, sizeof(M)); curveLive = 0;
   M.team[1] = t1; M.team[2] = t2; M.mode = mode;
   M.futsal = futsal; M.training = training; M.trainKit = trainKit;
   M.half = 1; M.dir[1] = 1; M.dir[2] = -1; M.active = 1; M.subsLeft = 3;
@@ -391,28 +418,46 @@ void doSubstitution(int pi) {
 /* ---------------- chutes e passes ---------------- */
 static void releaseBall(Player *p) {
   Ball *b = &M.ball;
-  b->owner = NULL; b->last = p->t; b->lastp = p;
+  b->owner = NULL; b->last = p->t; b->lastp = p; b->spin = 0; curveLive = 0;
   p->kick = 22; p->hold = 0; p->ka = 12;
   b->x = p->x + p->fx * 8; b->y = p->y + p->fy * 8;
 }
 
-static void doShoot(Player *p, float power, int hasAim, float ax, float ay) {
+static void doShoot(Player *p, float power, int hasAim, float ax, float ay, int curve) {
   Ball *b = &M.ball;
   M.offQ = NULL;
   releaseBall(p);
   float dx, dy;
-  normf(atkX(p->t) - p->x, goalCY() - p->y, &dx, &dy);
-  if (hasAim) {
+  float mouth = GOAL_Y2 - GOAL_Y1, gyc = goalCY(), gx = atkX(p->t);
+  int side = 0;
+  normf(gx - p->x, gyc - p->y, &dx, &dy);
+  if (curve) {
+    /* mira fora da trave do lado escolhido e a bola faz a curva de volta para o gol */
+    side = (p->y < gyc) ? 1 : -1;
+    if (hasAim && fabsf(ay) > 0.35f) side = (ay > 0) ? 1 : -1;
+    normf(gx - p->x, (gyc + side * mouth * 0.96f) - p->y, &dx, &dy);
+  } else if (hasAim) {
     float mx = ax * 0.7f + dx * 0.3f, my = ay * 0.7f + dy * 0.3f;
     normf(mx, my, &dx, &dy);
   }
   float err = ((1.15f - power) * 0.10f + 0.015f) / clampf(p->shot, 0.85f, 1.15f);
   err *= (0.75f + 0.25f * p->sta);
+  if (curve) err *= 0.55f;
   if (p->t == 2 || !M.humanShot) err += (3 - OPT.diff) * 0.012f;
   float ang = atan2f(dy, dx) + rndf(-err, err);
   float sp = (6.5f + power * 8) * clampf(p->shot, 0.85f, 1.15f) * M.bsp;
+  if (curve) sp *= 0.88f;
   b->vx = cosf(ang) * sp; b->vy = sinf(ang) * sp;
   b->vz = 0.7f + power * 1.7f + rndf(0, 0.5f);
+  if (curve) {
+    /* deslocamento lateral = 1/2 * v * w * T^2  ->  w = 2 * L / (v * T^2), com T = distancia / vx */
+    float D = fmaxf(40.0f, fabsf(gx - p->x)), vxa = fmaxf(1.0f, fabsf(b->vx));
+    float T = D / vxa, L = mouth * 0.62f;
+    float w = clampf(2.0f * L / (sp * T * T) * 1.22f, 0.002f, 0.06f);
+    b->spin = -side * M.dir[p->t] * w;
+    b->vz *= 0.8f;
+    dbgCurves++; curveLive = 1;
+  }
   M.shots[p->t]++;
   playSnd(S_KICK);
 }
@@ -501,7 +546,18 @@ static void doPassTo(Player *p, Player *q, int lob, int human) {
   float d = dist(p->x, p->y, q->x, q->y);
   float tx = q->x + q->vx * 8, ty = q->y + q->vy * 8;
   float dx, dy; normf(tx - p->x, ty - p->y, &dx, &dy);
-  if (lob) {
+  if (lob == 2) {
+    /* passe em profundidade: a bola vai para o espaco a frente do companheiro */
+    float ux = q->vx, uy = q->vy, sl = sqrtf(ux * ux + uy * uy);
+    if (sl < 0.4f * M.spd) { ux = (float)M.dir[p->t]; uy = 0; } else { ux /= sl; uy /= sl; }
+    float lead = 34 * SCL + clampf(d * 0.12f, 0, 46 * SCL);
+    tx = clampf(q->x + ux * lead, 6, FL - 6); ty = clampf(q->y + uy * lead, 6, FW - 6);
+    normf(tx - p->x, ty - p->y, &dx, &dy);
+    float dd = dist(p->x, p->y, tx, ty);
+    float sp = clampf((4.6f + dd * 0.016f / SCL) * M.bsp, 5 * M.bsp, 12 * M.bsp);
+    b->vx = dx * sp; b->vy = dy * sp; b->vz = 0;
+    dbgThrough++;
+  } else if (lob) {
     float vz = clampf(d * 0.008f / SCL + 1.8f, 2.0f, 4.6f);
     float T = 2 * vz / GRAV;
     float sp = clampf(d / T, 2, 11 * M.bsp);
@@ -518,10 +574,21 @@ static void doPass(Player *p, int lob, float fxv, float fyv, int human) {
   doPassTo(p, pickMate(p, fxv, fyv), lob, human);
 }
 
+/* gingado: arrancada lateral curta; enquanto dura o marcador que da o bote cai na finta */
+static void startSkill(Player *p, float dx, float dy) {
+  float px = -p->fy, py = p->fx;
+  float side = (dx * px + dy * py >= 0) ? 1.0f : -1.0f;
+  if (dx == 0 && dy == 0) side = (rand() & 1) ? 1.0f : -1.0f;
+  p->skill = 22; p->skillcd = 80; p->sta = fmaxf(0, p->sta - 0.05f);
+  p->vx += px * side * 2.6f * M.spd; p->vy += py * side * 2.6f * M.spd;
+  dbgSkills++;
+}
+
 static void callFoul(Player *fouler, Player *victim);
 static int attemptTackle(Player *p, Player *o) {
   Ball *b = &M.ball;
   p->tack = 40;
+  if (o->skill > 0 && !o->gk) { p->stun = 30; dbgDodges++; return 0; }   /* driblado: sem falta */
   float chance = 0.42f + (TEAMS[M.team[p->t]].str - TEAMS[M.team[o->t]].str) * 0.04f;
   if (p->t == 2) chance += (OPT.diff - 2) * 0.05f;
   chance += (p->defn - 1.0f) * 0.4f;
@@ -678,6 +745,19 @@ static Tgt aiWithBall(Player *p) {
   float dg = dist(p->x, p->y, ax, gyc);
   float range = (M.futsal ? 250.0f : 290.0f) * SCL * (0.9f + 0.12f * tc->ment);
   int blk = countBlockers(p->x, p->y, ax, gyc, p->t, 22 * rs);
+  if (p->skill <= 0 && p->skillcd <= 0 && p->sta > 0.2f && p->hold > 6) {
+    Player *no2 = NULL; float nd2 = nearestOpp(p->x, p->y, p->t, &no2);
+    if (no2 && nd2 < 26 * rs && prob() < 0.03f + 0.008f * TEAMS[M.team[p->t]].str) startSkill(p, 0, (no2->y > p->y) ? -1.0f : 1.0f);
+  }
+  if (!M.futsal && p->hold > 10 && fabsf(p->y - gyc) > (GOAL_Y2 - GOAL_Y1) * 0.9f && fabsf(ax - p->x) < 230 * SCL && fabsf(ax - p->x) > 60 * SCL && prob() < 0.045f) {
+    Player *tq = NULL; float tb = 1e9f;       /* cruzamento: alguem livre dentro da area */
+    for (int k = 0; k < M.np; k++) {
+      Player *q = &M.pl[k];
+      if (q->t != p->t || q == p || q->gk || q->out || wouldBeOffside(p, q)) continue;
+      if (fabsf(q->x - ax) < 170 * SCL && fabsf(q->y - gyc) < 140 * SCL) { float d2 = dist(q->x, q->y, ax, gyc); if (d2 < tb) { tb = d2; tq = q; } }
+    }
+    if (tq) { dbgCrosses++; doPassTo(p, tq, 1, 0); return (Tgt){ p->x, p->y, 0 }; }
+  }
   float shootP = (0.05f + 0.012f * TEAMS[M.team[p->t]].str) * ((tc->ment == 0) ? 0.8f : ((tc->ment == 2) ? 1.3f : 1.0f));
   shootP *= (blk == 0) ? 1.6f : 0.5f;
   if (dg < range && p->hold > 8 && prob() < shootP) {
@@ -685,7 +765,8 @@ static Tgt aiWithBall(Player *p) {
     float ay = (gyc + gm) - p->y, axv = ax - p->x, nx, ny;
     normf(axv, ay, &nx, &ny);
     M.humanShot = 0;
-    doShoot(p, rndf(0.6f, 1.0f), 1, nx, ny);
+    int cv = (dg > 140 * SCL && prob() < 0.22f + 0.04f * TEAMS[M.team[p->t]].str);
+    doShoot(p, rndf(0.6f, 1.0f), 1, nx, ny, cv);
     return (Tgt){ p->x, p->y, 0 };
   }
   Player *no = NULL;
@@ -767,6 +848,7 @@ static Tgt aiPlayer(Player *p) {
 static void movePlayer(Player *p, float tx, float ty, float sf) {
   float stam = 0.82f + 0.18f * p->sta;
   float sp = 1.5f * M.spd * sf * diffMul(p) * clampf(p->pace, 0.85f, 1.15f) * stam;
+  if (p->skill > 0) sp *= 1.55f;
   if (p->stun > 0) sp = 0;
   float dx, dy, d = normf(tx - p->x, ty - p->y, &dx, &dy);
   if (d < 3) { dx = 0; dy = 0; }
@@ -798,19 +880,20 @@ static Tgt humanControl(Player *p) {
   float fx = p->fx, fy = p->fy;
   if (dx != 0 || dy != 0) normf(dx, dy, &fx, &fy);
   if (has) {
-    if (hit(B_CROSS)) { doPass(p, 0, fx, fy, 1); M.charge = 0; }
-    else if (hit(B_SQUARE)) { doPass(p, 1, fx, fy, 1); M.charge = 0; }
+    if (hit(B_CROSS)) { doPass(p, held(B_L) ? 2 : 0, fx, fy, 1); M.charge = 0; M.curve = 0; }
+    else if (hit(B_SQUARE)) { doPass(p, 1, fx, fy, 1); M.charge = 0; M.curve = 0; }
+    else if (hit(B_TRIANGLE) && p->skillcd <= 0 && p->skill <= 0 && p->stun <= 0 && p->sta > 0.10f) startSkill(p, dx, dy);
     if (b->owner == p) {
-      if (held(B_CIRCLE)) M.charge = fminf(1.0f, M.charge + 1.0f / 40.0f);
+      if (held(B_CIRCLE)) { M.charge = fminf(1.0f, M.charge + 1.0f / 40.0f); if (held(B_L)) M.curve = 1; }
       else if (M.charge > 0) {
         M.humanShot = 1;
-        doShoot(p, fmaxf(0.25f, M.charge), 1, fx, fy);
-        M.charge = 0;
+        doShoot(p, fmaxf(0.25f, M.charge), 1, fx, fy, M.curve || held(B_L));
+        M.charge = 0; M.curve = 0;
       }
     }
   } else {
-    M.charge = 0;
-    if (hit(B_CROSS)) { Player *n = nearestField(1, b->x, b->y, p); if (n) M.ctrl = n; }
+    M.charge = 0; M.curve = 0;
+    if (hit(B_CROSS) || hit(B_L)) { Player *n = nearestField(1, b->x, b->y, p); if (n) M.ctrl = n; }
     if (hit(B_CIRCLE) && p->tack <= 0 && p->stun <= 0) p->tack = 36;
     if (p->tack > 28 && b->owner && b->owner->t != p->t && dist(p->x, p->y, b->owner->x, b->owner->y) < 15 * M.rs) {
       attemptTackle(p, b->owner); p->tack = 26;
@@ -854,6 +937,7 @@ static void setPiece(int ti, float x, float y) {
 }
 
 static void onGoal(int ti) {
+  if (curveLive) { dbgCurveGoals++; curveLive = 0; }
   M.score[ti]++; M.state = ST_GOAL; M.st = 170; M.scorer = ti;
   Player *lp = M.ball.lastp;
   if (lp && lp->t == ti && ti == 1 && M.mgr && lp->roster >= 0) mgrCredit(lp->roster);
@@ -866,8 +950,13 @@ static void updateBall(void) {
   if (b->owner) {
     Player *p = b->owner;
     b->x = p->x + p->fx * 6; b->y = p->y + p->fy * 6 + 1;
-    b->z = 0; b->vx = p->vx; b->vy = p->vy; b->vz = 0;
+    b->z = 0; b->vx = p->vx; b->vy = p->vy; b->vz = 0; b->spin = 0; curveLive = 0;
     return;
+  }
+  if (b->spin != 0) {
+    float c = cosf(b->spin), s = sinf(b->spin), nvx = b->vx * c - b->vy * s, nvy = b->vx * s + b->vy * c;
+    b->vx = nvx; b->vy = nvy; b->spin *= 0.992f;
+    if (fabsf(b->spin) < 0.0004f || (b->vx * b->vx + b->vy * b->vy) < 4.0f) b->spin = 0;
   }
   b->x += b->vx; b->y += b->vy;
   b->z += b->vz; b->vz -= GRAV;
@@ -907,6 +996,50 @@ static void updateBall(void) {
   }
 }
 
+/* cabeceio: bola alta que passa perto de um jogador de linha. Chute, passe ou corte conforme a regiao do campo;
+   o jogador controlado decide: O = cabeceia pro gol, X = passe de cabeca */
+static void doHeader(Player *h) {
+  Ball *b = &M.ball;
+  int human = (h->t == 1 && h == M.ctrl && !dbgAllAI);
+  float ax = atkX(h->t), gyc = goalCY();
+  float dg = dist(h->x, h->y, ax, gyc), dog = dist(h->x, h->y, ownX(h->t), gyc);
+  int mode;                                   /* 0 gol, 1 passe, 2 afasta */
+  if (human && held(B_CIRCLE)) mode = 0;
+  else if (human && held(B_CROSS)) mode = 1;
+  else if (dg < 230 * SCL) mode = 0;
+  else if (dog < 230 * SCL) mode = 2;
+  else mode = 1;
+  M.offQ = NULL; dbgHeaders++;
+  b->owner = NULL; b->last = h->t; b->lastp = h; b->spin = 0; curveLive = 0;
+  h->kick = 16; h->ha = 18; h->hold = 0;
+  float dx, dy, sp, vz;
+  if (mode == 0) {
+    float gm = (GOAL_Y2 - GOAL_Y1) * rndf(-0.40f, 0.40f);
+    normf(ax - h->x, (gyc + gm) - h->y, &dx, &dy);
+    float err = 0.07f + (3 - OPT.diff) * 0.012f + (1.15f - clampf(h->shot, 0.85f, 1.15f)) * 0.15f;
+    float ang = atan2f(dy, dx) + rndf(-err, err);
+    sp = (5.5f + rndf(0, 3.0f)) * clampf(h->shot, 0.85f, 1.15f) * M.bsp;
+    dx = cosf(ang); dy = sinf(ang); vz = rndf(0.1f, 0.9f);
+    M.shots[h->t]++; M.humanShot = human;
+  } else if (mode == 1) {
+    float fx = h->fx, fy = h->fy;
+    if (human) { float ix, iy; dirInput(&ix, &iy); if (ix != 0 || iy != 0) normf(ix, iy, &fx, &fy); }
+    Player *q = human ? pickMate(h, fx, fy) : pickMateAI(h, NULL);
+    if (!q) { dx = (float)M.dir[h->t]; dy = 0; sp = 5.0f * M.bsp; }
+    else {
+      float d = normf(q->x - h->x, q->y - h->y, &dx, &dy);
+      sp = clampf((3.2f + d * 0.012f / SCL) * M.bsp, 3.5f * M.bsp, 8.0f * M.bsp);
+      if (human && !q->gk) M.ctrl = q;
+    }
+    vz = 0.8f;
+  } else {
+    normf((float)M.dir[h->t] * 0.8f, (h->y < FW * 0.5f) ? -0.7f : 0.7f, &dx, &dy);
+    sp = 8.0f * M.bsp; vz = 2.2f;
+  }
+  b->vx = dx * sp; b->vy = dy * sp; b->vz = vz;
+  playSnd(S_KICK);
+}
+
 static void updatePickup(void) {
   Ball *b = &M.ball;
   if (b->owner || M.state != ST_PLAY || M.freeze > 0) return;
@@ -919,7 +1052,21 @@ static void updatePickup(void) {
       if (d < reach && d < bd) { best = p; bd = d; }
     }
   }
-  if (!best) return;
+  if (!best) {
+    if (M.futsal || b->z <= 13.0f || b->z > 34.0f) return;
+    if (sqrtf(b->vx * b->vx + b->vy * b->vy) > 10.5f * M.bsp) return;
+    Player *h = NULL; float hd = 1e9f;
+    for (int k = 0; k < M.np; k++) {
+      Player *p = &M.pl[k];
+      if (p->gk || p->out || p->kick > 0 || p->stun > 0 || p->ha > 0) continue;
+      float d = dist(p->x, p->y, b->x, b->y) + rndf(0, 3.0f);
+      if (d < 10.0f * M.rs && d < hd) { h = p; hd = d; }
+    }
+    if (!h) return;
+    if (M.offQ && h == M.offQ && M.offT > 0) { callOffside(h); return; }
+    doHeader(h);
+    return;
+  }
   if (M.offQ && best == M.offQ && M.offT > 0 && !M.futsal) { callOffside(best); return; }
   M.offQ = NULL;
   float sp = sqrtf(b->vx * b->vx + b->vy * b->vy);
@@ -995,6 +1142,9 @@ void updateMatch(void) {
     if (p->tack > 0) p->tack--;
     if (p->ka > 0) p->ka--;
     if (p->da > 0) p->da--;
+    if (p->skill > 0) p->skill--;
+    if (p->skillcd > 0) p->skillcd--;
+    if (p->ha > 0) p->ha--;
   }
   if (M.freeze > 0) M.freeze--;
 

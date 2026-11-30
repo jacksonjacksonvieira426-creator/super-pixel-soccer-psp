@@ -10,6 +10,27 @@ Jogo de futebol 2D de fas, nao oficial, em C (PSPSDK + SDL2).
 - Animacoes novas: chute, defesa do goleiro, torcida reagindo, 4 bolas, estadios
 - 25 times (clubes dos sprites enviados + 12 times recoloridos + LENDAS)
 
+## Novidades da v7
+- **12 jogadores genericos novos** (2 conjuntos de 6 rostos, parado e correndo) recoloridos por clube: 6 clubes novos - Estrelas, Panteras, Tormenta, Caimans, Touros e Polares - com escudos proprios. Agora sao 36 clubes e as 3 divisoes tem **12 clubes** cada (rodadas de 11, premios ajustados)
+- **Gingado** (TRIANGULO com a bola): arrancada lateral; o marcador que da o bote cai na finta, sem falta. Gasta folego e tem recarga
+- **Passe em profundidade** (L + X): a bola vai para o espaco a frente do companheiro
+- **Chute colocado com efeito** (L + O): mira fora da trave e a bola faz a curva de volta (barra de forca azul)
+- **Cabeceio**: bola alta perto de um jogador e cabeceada (O = gol, X = passe de cabeca; a IA decide sozinha). A IA tambem **cruza** da lateral para a area
+- L sem bola tambem troca de jogador; nova pagina "Mecanicas novas" em COMO JOGAR
+- **Otimizacao**: circulo central e arcos do campo grande agora sao uma textura (de ~150 para ~47 retangulos por quadro, sem 1300 chamadas de seno/cosseno), sombra + anel dos jogadores numa so imagem (22 desenhos a menos), tamanhos de textura em cache e copia sem espelhamento mais barata
+- Correcao: indice fora do vetor ao rebaixar da Serie Prata no Modo Manager
+- Saves antigos do Modo Manager nao sao compativeis (o numero de clubes mudou); a carreira comum continua valendo
+
+## Ferramentas (tools/)
+`extract_players.py` e `build_atlas3.py` geram `gfx/atlas3.png` e `src/frames3.h` a partir das 4 imagens dos jogadores; `build_crests.py` monta `gfx/crests.png`. `tests/bench.c` mede chamadas de desenho por quadro.
+
+## Novidades da v6
+- **Ligas**: 3 divisoes de 10 clubes (Serie Ouro, Prata e Bronze), por forca. O Campeonato usa a divisao do seu time, com zonas de acesso e rebaixamento
+- **Emblemas** genericos para os 32 times (tabela, selecao, apresentacao, placar, resultado e copa)
+- **Modo Manager**: escritorio do tecnico, promocao e rebaixamento entre divisoes, lesoes, confianca da diretoria (pode ser demitido), estadio melhorado, patrocinios, jovens da base e premios por divisao
+- Imagens novas nos menus: titulo, menu principal, treino e escritorio
+- Novo clube: Selva
+
 ## Novidades da v5
 - Jogadores mudam de tamanho com a distancia (menores no fundo, maiores perto), seguindo a perspectiva de cada estadio
 - 5 times novos com sprites genericos (Esperanca, Tucanos, Fenix, Marfim, Laranjeiras) e o time IMORTAIS (CR7 de branco, Pele, Diego, Cruyff e Kaiser)
@@ -32,7 +53,7 @@ Jogo de futebol 2D de fas, nao oficial, em C (PSPSDK + SDL2).
 
 ## Modos
 Amistoso, Campeonato (12 times), Copa (16 times), Modo Manager, Penaltis, Futsal, Treino, Tatica, Opcoes.
-Controles: direcional/analogico move | X passe | O chute (segure) | [] lob | R correr | START pausa.
+Controles: direcional/analogico move | X passe | O chute (segure) | [] lob | R correr | TRIANGULO gingado | L+X profundidade | L+O chute com efeito | START pausa.
 
 ## Pastas
 - `src/`    codigo (game_core.c = partida, game_draw.c = desenho/pausa, game_mgr.c = manager, game_ui.c = menus, plat_sdl.c = PSP)

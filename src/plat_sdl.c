@@ -12,8 +12,9 @@ static int running = 1;
 static SDL_Window *win;
 static SDL_Renderer *ren;
 static SDL_Joystick *joy;
-static SDL_Texture *texs[48];
-static int tmod[48][4];
+static SDL_Texture *texs[64];
+static int tmod[64][4];
+static int tdim[64][2];                 /* largura/altura guardadas: evita SDL_QueryTexture a cada desenho */
 static int ntex = 0;
 
 #define NSND 8
@@ -65,16 +66,17 @@ void plat_quit(void) {
   sceKernelExitGame();
 }
 int plat_load_tex(const char *path) {
-  if (ntex >= 48) return -1;
+  if (ntex >= 64) return -1;
   SDL_Texture *t = IMG_LoadTexture(ren, path);
   if (!t) return -1;
   SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+  SDL_QueryTexture(t, NULL, NULL, &tdim[ntex][0], &tdim[ntex][1]);
   texs[ntex] = t;
   tmod[ntex][0] = tmod[ntex][1] = tmod[ntex][2] = tmod[ntex][3] = 255;
   return ntex++;
 }
 int plat_load_tex_fast(const char *path) {
-  if (ntex >= 48) return -1;
+  if (ntex >= 64) return -1;
   SDL_Surface *sf = IMG_Load(path);
   if (!sf) return -1;
   SDL_Surface *c = SDL_ConvertSurfaceFormat(sf, SDL_PIXELFORMAT_RGB565, 0);
@@ -82,6 +84,7 @@ int plat_load_tex_fast(const char *path) {
   if (c) SDL_FreeSurface(c);
   SDL_FreeSurface(sf);
   if (!t) return -1;
+  SDL_QueryTexture(t, NULL, NULL, &tdim[ntex][0], &tdim[ntex][1]);
   texs[ntex] = t;
   tmod[ntex][0] = tmod[ntex][1] = tmod[ntex][2] = tmod[ntex][3] = 255;
   return ntex++;
@@ -96,8 +99,7 @@ void plat_blit(int tex, int sx, int sy, int w, int h, int dx, int dy, int r, int
   SDL_Texture *t = texs[tex];
   setmod(tex, r, g, b, a);
   if (w == 0 || h == 0) {
-    int tw, th; SDL_QueryTexture(t, NULL, NULL, &tw, &th);
-    SDL_Rect d = { dx, dy, tw, th };
+    SDL_Rect d = { dx, dy, tdim[tex][0], tdim[tex][1] };
     SDL_RenderCopy(ren, t, NULL, &d);
   } else {
     SDL_Rect s = { sx, sy, w, h }, d = { dx, dy, w, h };
@@ -109,13 +111,15 @@ void plat_blit_flip(int tex, int sx, int sy, int w, int h, int dx, int dy, int f
   SDL_Texture *t = texs[tex];
   setmod(tex, 255, 255, 255, 255);
   SDL_Rect s = { sx, sy, w, h }, d = { dx, dy, w, h };
-  SDL_RenderCopyEx(ren, t, &s, &d, 0, NULL, flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+  if (flip) SDL_RenderCopyEx(ren, t, &s, &d, 0, NULL, SDL_FLIP_HORIZONTAL);
+  else SDL_RenderCopy(ren, t, &s, &d);
 }
 void plat_blit_scaled(int tex, int sx, int sy, int w, int h, int dx, int dy, int dw, int dh, int flip) {
   if (tex < 0) return;
   setmod(tex, 255, 255, 255, 255);
   SDL_Rect s = { sx, sy, w, h }, d = { dx, dy, dw, dh };
-  SDL_RenderCopyEx(ren, texs[tex], &s, &d, 0, NULL, flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+  if (flip) SDL_RenderCopyEx(ren, texs[tex], &s, &d, 0, NULL, SDL_FLIP_HORIZONTAL);
+  else SDL_RenderCopy(ren, texs[tex], &s, &d);       /* caminho mais barato quando nao ha espelhamento */
 }
 void plat_rect(int x, int y, int w, int h, int r, int g, int b, int a) {
   SDL_SetRenderDrawColor(ren, r, g, b, a);

@@ -3,7 +3,7 @@
 
 Mgr MGR;
 
-#define MGR_MAGIC 0x4D475231
+#define MGR_MAGIC 0x4D475233
 #define MAXSQ 26
 static const char *POSN[4] = { "GOL", "ZAG", "MEI", "ATA" };
 static const char *TRAINN[5] = { "FISICO", "ATAQUE", "DEFESA", "TECNICO", "DESCANSO" };
@@ -19,7 +19,7 @@ static int priceOf(const MPl *p) {
 static void genPlayer(MPl *p, int pos, int base) {
   p->name = rand() % 64; p->pos = pos;
   p->ovr = clampi(base + rn(-8, 8), 40, 92);
-  p->age = rn(18, 34); p->goals = p->games = 0; p->fit = 100;
+  p->age = rn(18, 34); p->goals = p->games = 0; p->fit = 100; p->inj = 0;
   p->price = priceOf(p);
 }
 static int avgXI(void) {
@@ -35,15 +35,16 @@ static void fillXI(int reset) {
   if (reset) for (int i = 0; i < 11; i++) MGR.xi[i] = -1;
   for (int i = 0; i < 11; i++) {
     int x = MGR.xi[i];
-    if (x < 0 || x >= MGR.nsq || taken[x]) MGR.xi[i] = -1; else taken[x] = 1;
+    if (x < 0 || x >= MGR.nsq || taken[x] || MGR.sq[x].inj > 0) MGR.xi[i] = -1; else taken[x] = 1;
   }
   for (int i = 0; i < 11; i++) {
     if (MGR.xi[i] >= 0) continue;
     int role = formRole(2, MGR.form, i), best = -1;
-    for (int pass = 0; pass < 2 && best < 0; pass++)
+    for (int pass = 0; pass < 3 && best < 0; pass++)
       for (int k = 0; k < MGR.nsq; k++) {
         if (taken[k]) continue;
         if (pass == 0 && MGR.sq[k].pos != role) continue;
+        if (pass < 2 && MGR.sq[k].inj > 0) continue;
         if (best < 0 || MGR.sq[k].ovr > MGR.sq[best].ovr) best = k;
       }
     if (best >= 0) { MGR.xi[i] = best; taken[best] = 1; }
@@ -56,9 +57,18 @@ static void genMarket(void) {
   for (int i = 0; i < 8; i++) genPlayer(&MGR.market[i], (i < 1) ? 0 : ((i < 3) ? 1 : ((i < 6) ? 2 : 3)), avg + rn(-6, 10));
 }
 
+static int lgMulPct(void) { static const int v[3] = { 150, 100, 70 }; return v[clampi(MGR.league, 0, 2)]; }
+static int goalForTeam(void) {
+  int rank = 1;
+  for (int i = 0; i < NCLUBS; i++) if (i != MGR.team && MGR.leagueOf[i] == MGR.league && TEAMS[i].str > TEAMS[MGR.team].str) rank++;
+  return clampi((rank + 1) / 2, 1, 6);
+}
 void mgrNew(int team, int coach) {
   memset(&MGR, 0, sizeof(MGR));
   MGR.magic = MGR_MAGIC; MGR.active = 1; MGR.team = team; MGR.coach = coach; MGR.season = 1;
+  initLeagues();
+  for (int i = 0; i < NTEAMS; i++) MGR.leagueOf[i] = LEAGUE_OF[i];
+  MGR.league = LEAGUE_OF[team]; MGR.conf = 60; MGR.stadium = 1; MGR.sponsor = 0;
   int str = TEAMS[team].str;
   MGR.money = 3000 + 1500 * str;
   static const int cnt[4] = { 2, 6, 6, 4 };
@@ -67,7 +77,7 @@ void mgrNew(int team, int coach) {
   MGR.tac = UserTac; MGR.form = 0;
   fillXI(1);
   genMarket();
-  MGR.boardGoal = clampi(7 - (avgXI() - 55) / 4, 1, 10);
+  MGR.boardGoal = goalForTeam();
   leagueStart(team);
   MGR.sub = 10;           /* escolher treinador */
   SCENE = SC_MGR;
@@ -96,11 +106,13 @@ void mgrAfterMatch(int s1, int s2) {
   for (int i = 0; i < 11; i++) if (MGR.xi[i] >= 0) played[MGR.xi[i]] = 1;
   for (int k = 0; k < MGR.nsq; k++) {
     MPl *p = &MGR.sq[k];
-    if (played[k]) { p->games++; p->fit = clampi(p->fit - 14, 30, 100); }
-    else p->fit = clampi(p->fit + 12, 0, 100);
+    if (p->inj > 0) p->inj--;
+    if (played[k]) {
+      p->games++; p->fit = clampi(p->fit - 14, 30, 100);
+      if (prob() < ((p->fit < 55) ? 0.07f : 0.035f)) { p->inj = rn(1, 4); MGR.injuries++; }
+    } else p->fit = clampi(p->fit + 12, 0, 100);
     if (MGR.train == 4) p->fit = clampi(p->fit + 12, 0, 100);
     else if (MGR.train == 0) p->fit = clampi(p->fit + 4, 0, 100);
-    /* progresso pelo foco do treino */
     int match = (MGR.train == 1 && p->pos == 3) || (MGR.train == 2 && (p->pos == 1 || p->pos == 0)) ||
                 (MGR.train == 3 && p->pos == 2) || (MGR.train == 0);
     float pr = match ? 0.11f : 0.03f;
@@ -109,10 +121,17 @@ void mgrAfterMatch(int s1, int s2) {
     if (prob() < pr && p->ovr < 92) { p->ovr++; p->price = priceOf(p); }
   }
   int avg = avgXI();
-  MGR.lastIncome = 500 + 12 * avg + ((s1 > s2) ? 300 : ((s1 == s2) ? 100 : 0));
+  int win = (s1 > s2), draw = (s1 == s2);
+  int gate = (500 + 12 * avg + (win ? 300 : (draw ? 100 : 0))) * lgMulPct() / 100;
+  gate = gate * (100 + 18 * (MGR.stadium - 1)) / 100;
+  int spons = (MGR.sponsor == 0) ? 350 : ((MGR.sponsor == 1) ? (200 + (win ? 450 : 0)) : (win ? 900 : 0));
+  MGR.lastIncome = gate + spons;
   MGR.lastWages = totalOvr() / 3;
   MGR.money += MGR.lastIncome - MGR.lastWages;
+  MGR.conf = clampi(MGR.conf + (win ? 4 : (draw ? 0 : -4)) + ((MGR.money < 0) ? -3 : 0), 0, 100);
+  if (MGR.conf <= 0) MGR.fired = 1;
   genMarket();
+  fillXI(0);
   mgrSave();
 }
 
@@ -135,7 +154,10 @@ int mgrLoad(void) {
   if (!f) return 0;
   Mgr tmp;
   int ok = (fread(&tmp, sizeof(tmp), 1, f) == 1 && tmp.magic == MGR_MAGIC);
-  if (ok) { MGR = tmp; ok = leagueRead(f); MGR.active = ok; MGR.sub = 0; }
+  if (ok) {
+    MGR = tmp; ok = leagueRead(f); MGR.active = ok; MGR.sub = 0;
+    if (ok) for (int i = 0; i < NTEAMS; i++) LEAGUE_OF[i] = MGR.leagueOf[i];
+  }
   fclose(f);
   return ok;
 }
@@ -150,7 +172,7 @@ static void moneyStr(char *out, int n, int k) {
   if (k >= 1000 || k <= -1000) snprintf(out, n, "R$ %d.%d mi", k / 1000, abs(k % 1000) / 100);
   else snprintf(out, n, "R$ %d mil", k);
 }
-static void bg(void) { drawBG(T_MENU); }
+static void bg(void) { drawBG(T_OFFICE_DARK >= 0 ? T_OFFICE_DARK : T_MENU); }
 
 static const char *tip(void) {
   int s[4] = { 0, 0, 0, 0 }, n[4] = { 0, 0, 0, 0 };
@@ -167,19 +189,35 @@ static const char *tip(void) {
 
 static void drawHubHeader(void) {
   char b[64];
-  if (T_COACH >= 0) plat_blit(T_COACH, MGR.coach * 64, 0, 64, 64, 14, 30, 255, 255, 255, 255);
-  txt(14, 98, TEAMS[MGR.team].name, C_YELLOW);
-  snprintf(b, sizeof b, "TEMPORADA %d", MGR.season); txt(14, 112, b, C_WHITE);
-  moneyStr(b, sizeof b, MGR.money); txt(14, 126, b, (MGR.money < 0) ? C_RED : C_GREEN);
-  snprintf(b, sizeof b, "POSICAO: %do", leagueUserPos()); txt(14, 140, b, C_WHITE);
-  snprintf(b, sizeof b, "META: top %d", MGR.boardGoal); txt(14, 154, b, C_GREY);
-  snprintf(b, sizeof b, "MEDIA XI: %d", avgXI()); txt(14, 168, b, C_GREY);
+  box(6, 22, 142, 190, C_PANEL);
+  if (T_COACH >= 0) plat_blit(T_COACH, MGR.coach * 64, 0, 64, 64, 12, 28, 255, 255, 255, 255);
+  drawCrest(MGR.team, 84, 32, 48);
+  txt(12, 96, TEAMS[MGR.team].name, C_YELLOW);
+  txt(12, 108, LEAGUE_NAMES[clampi(MGR.league, 0, 2)], C_GREY);
+  snprintf(b, sizeof b, "TEMPORADA %d", MGR.season); txt(12, 122, b, C_WHITE);
+  moneyStr(b, sizeof b, MGR.money); txt(12, 136, b, (MGR.money < 0) ? C_RED : C_GREEN);
+  snprintf(b, sizeof b, "POSICAO: %do", leagueUserPos()); txt(12, 150, b, C_WHITE);
+  snprintf(b, sizeof b, "META: top %d", MGR.boardGoal); txt(12, 164, b, C_GREY);
+  snprintf(b, sizeof b, "MEDIA XI: %d", avgXI()); txt(12, 178, b, C_GREY);
+  snprintf(b, sizeof b, "DIRETORIA: %d%%", MGR.conf); txt(12, 192, b, (MGR.conf < 30) ? C_RED : ((MGR.conf < 55) ? C_ORANGE : C_GREEN));
 }
 
+static char seasonNote[80];
+static void swapLeague(int a, int b) { int t = MGR.leagueOf[a]; MGR.leagueOf[a] = MGR.leagueOf[b]; MGR.leagueOf[b] = t; }
+static int pickBoundary(int lg, int weakest, int skip) {
+  int best = -1;
+  for (int i = 0; i < NCLUBS; i++) {
+    if (i == skip || MGR.leagueOf[i] != lg) continue;
+    if (best < 0 || (weakest ? TEAMS[i].str < TEAMS[best].str : TEAMS[i].str > TEAMS[best].str)) best = i;
+  }
+  return best;
+}
 static void endSeason(void) {
-  static const int prize[12] = { 5000, 3000, 2000, 1200, 800, 500, 300, 200, 100, 50, 0, 0 };
-  int pos = leagueUserPos();
-  MGR.lastPrize = prize[clampi(pos - 1, 0, 11)];
+  static const int prize[3][12] = { { 6000, 4000, 3000, 2000, 1500, 1000, 700, 500, 300, 200, 100, 50 },
+                                    { 3000, 2000, 1500, 1000, 700, 500, 350, 250, 150, 100, 50, 0 },
+                                    { 1500, 1000, 700, 500, 350, 250, 150, 100, 50, 25, 0, 0 } };
+  int pos = leagueUserPos(), n = leagueSize();
+  MGR.lastPrize = prize[clampi(MGR.league, 0, 2)][clampi(pos - 1, 0, 11)];
   MGR.money += MGR.lastPrize;
   if (pos == 1) MGR.trophies[0]++;
   if (pos <= 3) MGR.trophies[1]++;
@@ -190,11 +228,30 @@ static void endSeason(void) {
   if (pos == 1 && leagueLosses() == 0) MGR.trophies[4]++;
   for (int k = 0; k < MGR.nsq; k++) {
     MPl *p = &MGR.sq[k];
-    p->age++;
+    p->age++; p->inj = 0;
     if (p->age < 24) p->ovr = clampi(p->ovr + rn(1, 4), 40, 92);
     else if (p->age < 30) p->ovr = clampi(p->ovr + rn(-1, 2), 40, 92);
     else p->ovr = clampi(p->ovr - rn(0, 3), 40, 92);
     p->price = priceOf(p);
+  }
+  /* diretoria */
+  if (pos <= MGR.boardGoal) { MGR.conf = clampi(MGR.conf + 15, 0, 100); MGR.failed = 0; }
+  else { MGR.conf = clampi(MGR.conf - 25, 0, 100); MGR.failed++; }
+  if (MGR.conf <= 0 || MGR.failed >= 3) MGR.fired = 1;
+  /* promocao e rebaixamento */
+  int lg = MGR.league; seasonNote[0] = 0;
+  int upBoundary[2] = { 0, 0 };
+  if (pos <= 2 && lg > 0) {
+    int o = pickBoundary(lg - 1, 1, -1);
+    if (o >= 0) { swapLeague(MGR.team, o); snprintf(seasonNote, sizeof seasonNote, "PROMOVIDO PARA A %s!", LEAGUE_NAMES[lg - 1]); upBoundary[lg - 1] = 1; }
+  } else if (pos > n - 2 && lg < 2) {
+    int o = pickBoundary(lg + 1, 0, -1);
+    if (o >= 0) { swapLeague(MGR.team, o); snprintf(seasonNote, sizeof seasonNote, "REBAIXADO PARA A %s", LEAGUE_NAMES[lg + 1]); upBoundary[lg] = 1; }
+  } else snprintf(seasonNote, sizeof seasonNote, "MANTEVE-SE NA %s", LEAGUE_NAMES[lg]);
+  for (int b = 0; b < 2; b++) {         /* trocas entre os outros clubes */
+    if (upBoundary[b]) continue;
+    int w = pickBoundary(b, 1, MGR.team), s = pickBoundary(b + 1, 0, MGR.team);
+    if (w >= 0 && s >= 0 && TEAMS[s].str >= TEAMS[w].str) swapLeague(w, s);
   }
   MGR.sel2 = 1;
   mgrSave();
@@ -202,11 +259,13 @@ static void endSeason(void) {
 
 void mgrBeginSeason(void);
 void mgrBeginSeason(void) {
-  MGR.season++; MGR.sel2 = 0;
-  for (int k = 0; k < MGR.nsq; k++) { MGR.sq[k].goals = 0; MGR.sq[k].games = 0; MGR.sq[k].fit = 100; }
+  MGR.season++; MGR.sel2 = 0; MGR.seasonsPlayed++; MGR.news = 0;
+  for (int i = 0; i < NTEAMS; i++) LEAGUE_OF[i] = MGR.leagueOf[i];
+  MGR.league = LEAGUE_OF[MGR.team];
+  for (int k = 0; k < MGR.nsq; k++) { MGR.sq[k].goals = 0; MGR.sq[k].games = 0; MGR.sq[k].fit = 100; MGR.sq[k].inj = 0; }
   fillXI(0);
   genMarket();
-  MGR.boardGoal = clampi(7 - (avgXI() - 55) / 4, 1, 10);
+  MGR.boardGoal = goalForTeam();
   leagueStart(MGR.team);
   SCENE = SC_MGR; MGR.sub = 0;
   mgrSave();
@@ -224,7 +283,7 @@ static void subList(void) {
     const MPl *p = &MGR.sq[i];
     int y = 40 + (i - listTop) * 16;
     if (i == hubSel) box(14, y - 2, 452, 15, C_SEL);
-    snprintf(b, sizeof b, "%s %-9s %3d %3d %3d %3d %3d%%", mgrPosName(p->pos), nameOf(p->name), p->ovr, p->age, p->goals, p->games, p->fit);
+    snprintf(b, sizeof b, "%s %-9s %3d %3d %3d %3d %3d%% %s", mgrPosName(p->pos), nameOf(p->name), p->ovr, p->age, p->goals, p->games, p->fit, (p->inj > 0) ? "LESAO" : "");
     txt(20, y, b, (i == hubSel) ? C_BLACK : ((p->fit < 60) ? C_ORANGE : C_WHITE));
   }
   ctxt(240, "TRIANGULO volta", C_GREY, 240);
@@ -240,7 +299,7 @@ static void subLineup(void) {
     int x = MGR.xi[i];
     if (lsStage == 0 && i == lsSlot) box(8, y - 2, 230, 15, C_SEL);
     Col c = (lsStage == 0 && i == lsSlot) ? C_BLACK : C_WHITE;
-    if (x >= 0) snprintf(b, sizeof b, "%s %-8s %2d", mgrPosName(role), nameOf(MGR.sq[x].name), MGR.sq[x].ovr);
+    if (x >= 0) snprintf(b, sizeof b, "%s %-8s %2d%s", mgrPosName(role), nameOf(MGR.sq[x].name), MGR.sq[x].ovr, (MGR.sq[x].inj > 0) ? "!" : "");
     else snprintf(b, sizeof b, "%s ---", mgrPosName(role));
     txt(14, y, b, c);
   }
@@ -259,7 +318,7 @@ static void subLineup(void) {
       int y = 36 + (i - top) * 16;
       int inxi = 0; for (int k = 0; k < 11; k++) if (MGR.xi[k] == i) inxi = 1;
       if (i == lsCand) box(250, y - 2, 224, 15, C_SEL);
-      snprintf(b, sizeof b, "%s %-8s %2d %3d%%", mgrPosName(p->pos), nameOf(p->name), p->ovr, p->fit);
+      snprintf(b, sizeof b, "%s %-8s %2d %3d%% %s", mgrPosName(p->pos), nameOf(p->name), p->ovr, p->fit, (p->inj > 0) ? "LESAO" : "");
       txt(256, y, b, (i == lsCand) ? C_BLACK : (inxi ? C_GREEN : C_WHITE));
     }
     if (hit(B_UP)) lsCand = (lsCand > 0) ? lsCand - 1 : MGR.nsq - 1;
@@ -372,20 +431,80 @@ static void subTrophies(void) {
 }
 
 static void subSeasonEnd(void) {
-  char b[96], m[24];
+  char b[96], mn[24];
   if (!MGR.sel2) endSeason();
   bg();
   int pos = leagueUserPos();
-  ctxt(12, "FIM DE TEMPORADA", C_YELLOW, 240);
-  if (pos == 1) { drawFrame(FR_TROPHY_CUP, 240, 80); ctxt(88, "CAMPEAO!", C_YELLOW, 240); }
-  snprintf(b, sizeof b, "Terminou em %do lugar", pos); ctxt(112, b, C_WHITE, 240);
-  moneyStr(m, sizeof m, MGR.lastPrize); snprintf(b, sizeof b, "Premio: %s", m); ctxt(130, b, C_GREEN, 240);
+  ctxt(8, "FIM DE TEMPORADA", C_YELLOW, 240);
+  drawCrest(MGR.team, 214, 22, 32);
+  if (pos == 1) { drawFrame(FR_TROPHY_CUP, 120, 60); drawFrame(FR_TROPHY_CUP, 360, 60); ctxt(58, "CAMPEAO!", C_YELLOW, 240); }
+  snprintf(b, sizeof b, "Terminou em %do lugar", pos); ctxt(80, b, C_WHITE, 240);
+  moneyStr(mn, sizeof mn, MGR.lastPrize); snprintf(b, sizeof b, "Premio: %s", mn); ctxt(98, b, C_GREEN, 240);
   snprintf(b, sizeof b, "Meta da diretoria (top %d): %s", MGR.boardGoal, (pos <= MGR.boardGoal) ? "CUMPRIDA" : "NAO CUMPRIDA");
-  ctxt(148, b, (pos <= MGR.boardGoal) ? C_GREEN : C_RED, 240);
-  snprintf(b, sizeof b, "Artilheiro do clube: %d gols", MGR.scorerBest); ctxt(166, b, C_WHITE, 240);
-  ctxt(190, "Os jogadores envelheceram e evoluiram", C_GREY, 240);
-  ctxt(230, "X nova temporada", C_WHITE, 240);
-  if (hit(B_CROSS)) mgrBeginSeason();
+  ctxt(116, b, (pos <= MGR.boardGoal) ? C_GREEN : C_RED, 240);
+  snprintf(b, sizeof b, "Artilheiro do clube: %d gols", MGR.scorerBest); ctxt(134, b, C_WHITE, 240);
+  ctxt(156, seasonNote, C_YELLOW, 240);
+  snprintf(b, sizeof b, "Confianca da diretoria: %d%%", MGR.conf); ctxt(174, b, (MGR.conf < 30) ? C_RED : C_WHITE, 240);
+  if (MGR.fired) ctxt(194, "A DIRETORIA PERDEU A PACIENCIA...", C_RED, 240);
+  else ctxt(194, "Os jogadores envelheceram e evoluiram", C_GREY, 240);
+  ctxt(236, MGR.fired ? "X continuar" : "X nova temporada", C_WHITE, 240);
+  if (hit(B_CROSS)) { if (MGR.fired) MGR.sub = 12; else mgrBeginSeason(); }
+}
+
+static int clubSel = 0;
+static void subClub(void) {
+  char b[96], mn[24];
+  static const char *spn[3] = { "SEGURO (fixo)", "DESEMPENHO", "OUSADO (so vitorias)" };
+  bg(); ctxt(10, "CLUBE", C_YELLOW, 240);
+  moneyStr(mn, sizeof mn, MGR.money); snprintf(b, sizeof b, "CAIXA %s", mn); ctxt(26, b, (MGR.money < 0) ? C_RED : C_GREEN, 240);
+  int cost = 2000 * MGR.stadium;
+  char rows[4][72];
+  if (MGR.stadium < 5) { moneyStr(mn, sizeof mn, cost); snprintf(rows[0], 72, "MELHORAR ESTADIO (nivel %d) %s", MGR.stadium, mn); }
+  else snprintf(rows[0], 72, "ESTADIO NO NIVEL MAXIMO");
+  snprintf(rows[1], 72, "< PATROCINIO: %s >", spn[clampi(MGR.sponsor, 0, 2)]);
+  snprintf(rows[2], 72, "PROMOVER JOVEM DA BASE%s", (MGR.news & 1) ? " (JA USADO)" : "");
+  snprintf(rows[3], 72, "VOLTAR");
+  for (int i = 0; i < 4; i++) {
+    int y = 52 + i * 28;
+    if (clubSel == i) box(50, y - 5, 380, 24, C_SEL);
+    ctxt(y, rows[i], (clubSel == i) ? C_BLACK : C_WHITE, 240);
+  }
+  snprintf(b, sizeof b, "Estadio nivel %d: bilheteria +%d%%", MGR.stadium, 18 * (MGR.stadium - 1)); ctxt(176, b, C_GREY, 240);
+  ctxt(192, "SEGURO: valor fixo. DESEMPENHO: mais se ganhar.", C_GREY, 240);
+  ctxt(206, "OUSADO: so paga se ganhar, mas paga muito.", C_GREY, 240);
+  if (msgLine[0]) ctxt(224, msgLine, C_YELLOW, 240);
+  ctxt(242, "X confirma    TRIANGULO volta", C_GREY, 240);
+  if (hit(B_UP)) clubSel = (clubSel > 0) ? clubSel - 1 : 3;
+  if (hit(B_DOWN)) clubSel = (clubSel < 3) ? clubSel + 1 : 0;
+  if (clubSel == 1 && (hit(B_LEFT) || hit(B_RIGHT))) MGR.sponsor = (MGR.sponsor + (hit(B_RIGHT) ? 1 : 2)) % 3;
+  if (hit(B_TRIANGLE)) { MGR.sub = 0; hubSel = 7; msgLine[0] = 0; }
+  if (hit(B_CROSS)) {
+    msgLine[0] = 0;
+    if (clubSel == 0) {
+      if (MGR.stadium >= 5) snprintf(msgLine, sizeof msgLine, "JA ESTA NO NIVEL MAXIMO");
+      else if (MGR.money < cost) snprintf(msgLine, sizeof msgLine, "DINHEIRO INSUFICIENTE");
+      else { MGR.money -= cost; MGR.stadium++; snprintf(msgLine, sizeof msgLine, "ESTADIO AMPLIADO!"); }
+    } else if (clubSel == 1) MGR.sponsor = (MGR.sponsor + 1) % 3;
+    else if (clubSel == 2) {
+      if (MGR.news & 1) snprintf(msgLine, sizeof msgLine, "VOCE JA PROMOVEU UM JOVEM NESTA TEMPORADA");
+      else if (MGR.nsq >= MAXSQ) snprintf(msgLine, sizeof msgLine, "ELENCO CHEIO");
+      else {
+        MPl *p = &MGR.sq[MGR.nsq++];
+        genPlayer(p, rand() % 4, 52); p->age = rn(17, 19); p->ovr = clampi(rn(48, 62), 40, 70); p->price = priceOf(p);
+        MGR.news |= 1; snprintf(msgLine, sizeof msgLine, "NOVO JOVEM: %s (%s, %d)", nameOf(p->name), mgrPosName(p->pos), p->ovr);
+      }
+    } else { MGR.sub = 0; hubSel = 7; }
+  }
+}
+
+static void subFired(void) {
+  drawBG(T_OFFICE_DARK >= 0 ? T_OFFICE_DARK : T_MENU);
+  ctxt(70, "VOCE FOI DEMITIDO", C_RED, 240);
+  ctxt(100, "A diretoria encerrou o seu contrato.", C_WHITE, 240);
+  char b[64]; snprintf(b, sizeof b, "Temporadas completas: %d", MGR.season - 1); ctxt(120, b, C_GREY, 240);
+  snprintf(b, sizeof b, "Titulos: %d", MGR.trophies[0]); ctxt(138, b, C_YELLOW, 240);
+  ctxt(220, "X voltar ao menu", C_WHITE, 240);
+  if (hit(B_CROSS)) { mgrClear(); MGR.active = 0; initLeagues(); SCENE = SC_MENU; }
 }
 
 static void subCoach(void) {
@@ -404,7 +523,8 @@ static void subCoach(void) {
 void sceneMgr(void) {
   if (!MGR.active) { SCENE = SC_MENU; return; }
   if (MGR.sub == 10) { subCoach(); return; }
-  if (leagueIsDone() && MGR.sub != 11 && MGR.sub != 6) MGR.sub = 11;
+  if (MGR.fired && MGR.sub != 12 && MGR.sub != 11) MGR.sub = 12;
+  if (leagueIsDone() && MGR.sub != 11 && MGR.sub != 12) MGR.sub = 11;
   switch (MGR.sub) {
     case 1: subList(); return;
     case 2: subLineup(); return;
@@ -416,27 +536,34 @@ void sceneMgr(void) {
     }
     case 4: subTrain(); return;
     case 5: subMarket(); return;
+    case 6: subClub(); return;
     case 7: subFinance(); return;
     case 8: subTrophies(); return;
     case 11: subSeasonEnd(); return;
+    case 12: subFired(); return;
     default: break;
   }
-  /* hub */
+  /* hub no escritorio do tecnico */
   char b[96];
   if (hubSelDebug >= 0) { hubSel = hubSelDebug; hubSelDebug = -1; }
-  bg(); ctxt(6, "MODO MANAGER", C_YELLOW, 240);
+  drawBG(T_OFFICE >= 0 ? T_OFFICE : T_MENU);
+  box(150, 4, 320, 20, C_PANEL); ctxt(8, "MODO MANAGER", C_YELLOW, 310);
   drawHubHeader();
-  static const char *items[11] = { "PROXIMO JOGO", "SIMULAR JOGO", "ELENCO", "ESCALACAO", "TATICA", "TREINO", "MERCADO", "FINANCAS", "TABELA", "TROFEUS", "SALVAR E SAIR" };
-  for (int i = 0; i < 11; i++) {
-    int y = 26 + i * 18;
-    if (hubSel == i) box(150, y - 3, 310, 17, C_SEL);
-    ctxt(y, items[i], (hubSel == i) ? C_BLACK : C_WHITE, 305);
+  box(150, 26, 320, 196, C_PANEL);
+  static const char *items[12] = { "PROXIMO JOGO", "SIMULAR JOGO", "ELENCO", "ESCALACAO", "TATICA", "TREINO", "MERCADO", "CLUBE", "FINANCAS", "TABELA", "TROFEUS", "SALVAR E SAIR" };
+  for (int i = 0; i < 12; i++) {
+    int y = 30 + i * 16;
+    if (hubSel == i) box(154, y - 2, 312, 16, C_SEL);
+    ctxt(y, items[i], (hubSel == i) ? C_BLACK : C_WHITE, 310);
   }
-  snprintf(b, sizeof b, "RODADA %d/11  vs %s", leagueRoundNo(), TEAMS[leagueNextOpp()].name);
+  box(6, 224, 468, 44, C_PANEL);
+  int opp = leagueNextOpp();
+  drawCrest(MGR.team, 10, 228, 16); drawCrest(opp, 454, 228, 16);
+  snprintf(b, sizeof b, "RODADA %d/%d  vs %s", leagueRoundNo(), leagueSize() - 1, TEAMS[opp].name);
   ctxt(228, b, C_WHITE, 240);
-  ctxt(243, tip(), C_GREY, 240);
-  if (hit(B_UP)) hubSel = (hubSel > 0) ? hubSel - 1 : 10;
-  if (hit(B_DOWN)) hubSel = (hubSel < 10) ? hubSel + 1 : 0;
+  ctxt(246, tip(), C_GREY, 240);
+  if (hit(B_UP)) hubSel = (hubSel > 0) ? hubSel - 1 : 11;
+  if (hit(B_DOWN)) hubSel = (hubSel < 11) ? hubSel + 1 : 0;
   if (hit(B_CROSS)) {
     switch (hubSel) {
       case 0: fillXI(0); leaguePlayMatch(); break;
@@ -446,11 +573,12 @@ void sceneMgr(void) {
       case 4: MGR.sub = 3; tacSel2 = 0; break;
       case 5: MGR.sub = 4; trSel = MGR.train; break;
       case 6: MGR.sub = 5; mSel = 0; tab = 0; msgLine[0] = 0; break;
-      case 7: MGR.sub = 7; break;
-      case 8: SCENE = SC_LEAGUE; break;
-      case 9: MGR.sub = 8; break;
-      case 10: mgrSave(); MGR.active = 0; SCENE = SC_MENU; break;
+      case 7: MGR.sub = 6; clubSel = 0; msgLine[0] = 0; break;
+      case 8: MGR.sub = 7; break;
+      case 9: SCENE = SC_LEAGUE; break;
+      case 10: MGR.sub = 8; break;
+      case 11: mgrSave(); MGR.active = 0; initLeagues(); SCENE = SC_MENU; break;
     }
   }
-  if (hit(B_TRIANGLE)) { mgrSave(); MGR.active = 0; SCENE = SC_MENU; }
+  if (hit(B_TRIANGLE)) { mgrSave(); MGR.active = 0; initLeagues(); SCENE = SC_MENU; }
 }

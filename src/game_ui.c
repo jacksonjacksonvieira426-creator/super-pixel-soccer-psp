@@ -189,13 +189,13 @@ static void scenePens(void) {
 }
 
 /* ============================================================ CAMPEONATO */
-#define NL 12
+#define NLMAX 12
 typedef struct { int p, w, d, l, gf, ga, pts; } Row;
 static struct {
-  int user, round, done, active;
-  int team[NL];
-  Row tb[NL];
-  int rounds[NL - 1][NL / 2][2];
+  int user, round, done, active, n, league;
+  int team[NLMAX];
+  Row tb[NLMAX];
+  int rounds[NLMAX - 1][NLMAX / 2][2];
   int nsc;
   short sct[48], scn[48], scg[48];
 } LG;
@@ -215,7 +215,7 @@ static void simMatch(int a, int b, int *ga, int *gb) {
 
 /* ---- carreira (salvar / continuar) ---- */
 static struct { int user, round, n, slots[16], alive, champion, active, opp; } CP;
-#define SAVE_MAGIC 0x53505334
+#define SAVE_MAGIC 0x53505335
 static int saveKind = 0;
 static int careerKind(void) {
   FILE *f = fopen("career.dat", "rb");
@@ -256,17 +256,22 @@ static void newLeague(int user) {
   memset(&LG, 0, sizeof(LG));
   CP.active = 0;
   LG.user = 0; LG.round = 1; LG.active = 1;
-  int ids[NCLUBS], n = 0;
-  for (int i = 0; i < NCLUBS; i++) if (i != user) ids[n++] = i;
-  for (int i = n - 1; i > 0; i--) { int j = rand() % (i + 1); int t = ids[i]; ids[i] = ids[j]; ids[j] = t; }
-  LG.team[0] = user;
-  for (int i = 1; i < NL; i++) LG.team[i] = ids[i - 1];
-  int arr[NL];
-  for (int i = 0; i < NL; i++) arr[i] = i;
-  for (int r = 0; r < NL - 1; r++) {
-    for (int i = 0; i < NL / 2; i++) { LG.rounds[r][i][0] = arr[i]; LG.rounds[r][i][1] = arr[NL - 1 - i]; }
-    int na[NL]; na[0] = arr[0]; na[1] = arr[NL - 1];
-    for (int i = 1; i < NL - 1; i++) na[i + 1] = arr[i];
+  int lg = (user < NCLUBS) ? LEAGUE_OF[user] : 0;
+  LG.league = lg;
+  int n = 0;
+  LG.team[n++] = user;
+  for (int i = 0; i < NCLUBS && n < NLMAX; i++) if (i != user && LEAGUE_OF[i] == lg) LG.team[n++] = i;
+  for (int i = n - 1; i > 1; i--) { int j = 1 + rand() % i; int t = LG.team[i]; LG.team[i] = LG.team[j]; LG.team[j] = t; }
+  if (n & 1) { /* numero impar: completa com um clube de outra divisao */
+    for (int i = 0; i < NCLUBS && n < NLMAX; i++) { int dup = 0; for (int k = 0; k < n; k++) if (LG.team[k] == i) dup = 1; if (!dup) { LG.team[n++] = i; break; } }
+  }
+  LG.n = n;
+  int arr[NLMAX];
+  for (int i = 0; i < LG.n; i++) arr[i] = i;
+  for (int r = 0; r < LG.n - 1; r++) {
+    for (int i = 0; i < LG.n / 2; i++) { LG.rounds[r][i][0] = arr[i]; LG.rounds[r][i][1] = arr[LG.n - 1 - i]; }
+    int na[NLMAX]; na[0] = arr[0]; na[1] = arr[LG.n - 1];
+    for (int i = 1; i < LG.n - 1; i++) na[i + 1] = arr[i];
     memcpy(arr, na, sizeof arr);
   }
   SCENE = SC_LEAGUE;
@@ -304,10 +309,10 @@ static void recordResult(int a, int b, int ga, int gb) {
   else { A->d++; B->d++; A->pts++; B->pts++; }
 }
 
-static void sortedLeague(int ids[NL]) {
-  for (int i = 0; i < NL; i++) ids[i] = i;
-  for (int i = 0; i < NL - 1; i++)
-    for (int j = i + 1; j < NL; j++) {
+static void sortedLeague(int ids[NLMAX]) {
+  for (int i = 0; i < LG.n; i++) ids[i] = i;
+  for (int i = 0; i < LG.n - 1; i++)
+    for (int j = i + 1; j < LG.n; j++) {
       Row *A = &LG.tb[ids[i]], *B = &LG.tb[ids[j]];
       int swap;
       if (B->pts != A->pts) swap = B->pts > A->pts;
@@ -319,7 +324,7 @@ static void sortedLeague(int ids[NL]) {
 }
 
 static int leagueFixture(void) {
-  for (int i = 0; i < NL / 2; i++)
+  for (int i = 0; i < LG.n / 2; i++)
     if (LG.rounds[LG.round - 1][i][0] == 0 || LG.rounds[LG.round - 1][i][1] == 0) return i;
   return 0;
 }
@@ -334,7 +339,7 @@ static void leaguePlay(void) {
 
 static void leagueMatchEnd(int s1, int s2) {
   int fx = leagueFixture();
-  for (int i = 0; i < NL / 2; i++) {
+  for (int i = 0; i < LG.n / 2; i++) {
     int a = LG.rounds[LG.round - 1][i][0], b = LG.rounds[LG.round - 1][i][1];
     if (i == fx) {
       if (a == 0) { recordResult(a, b, s1, s2); creditGoals(a, s1, 1); creditGoals(b, s2, 2); }
@@ -345,7 +350,7 @@ static void leagueMatchEnd(int s1, int s2) {
     }
   }
   LG.round++;
-  if (LG.round > NL - 1) { LG.done = 1; LG.round = NL - 1; }
+  if (LG.round > LG.n - 1) { LG.done = 1; LG.round = LG.n - 1; }
   SCENE = SC_LEAGUE;
   saveCareer();
 }
@@ -367,23 +372,28 @@ static void sceneLeague(void) {
     if (hit(B_TRIANGLE)) { showSc = 0; SCENE = MGR.active ? SC_MGR : SC_MENU; }
     return;
   }
-  ctxt(6, "CAMPEONATO", C_YELLOW, 240);
-  int ids[NL]; sortedLeague(ids);
-  txt(30, 22, "#  TIME", C_GREY);
+  { char hd[64]; snprintf(hd, sizeof hd, "CAMPEONATO - %s", LEAGUE_NAMES[clampi(LG.league, 0, 2)]); ctxt(6, hd, C_YELLOW, 240); }
+  box(12, 18, 456, 196, COL(0, 0, 0, 150));
+  int ids[NLMAX]; sortedLeague(ids);
+  txt(26, 22, "#", C_GREY); txt(54, 22, "TIME", C_GREY);
   txt(250, 22, " J  V  E  D  GP  PTS", C_GREY);
-  for (int pos = 1; pos <= NL; pos++) {
+  for (int pos = 1; pos <= LG.n; pos++) {
     int id = ids[pos - 1]; Row *r = &LG.tb[id];
-    int y = 22 + pos * 14;
-    if (id == 0) box(24, y - 2, 432, 13, COL(255, 200, 40, 70));
-    snprintf(buf, sizeof buf, "%2d %s", pos, TEAMS[LG.team[id]].name);
-    txt(30, y, buf, (id == 0) ? C_YELLOW : C_WHITE);
+    int y = 22 + pos * 16;
+    if (LG.league > 0 && pos <= 2) box(22, y - 2, 436, 15, COL(60, 200, 90, 55));
+    if (LG.league < 2 && pos > LG.n - 2) box(22, y - 2, 436, 15, COL(220, 60, 60, 55));
+    if (id == 0) box(22, y - 2, 436, 15, COL(255, 200, 40, 70));
+    snprintf(buf, sizeof buf, "%2d", pos); txt(22, y, buf, C_WHITE);
+    drawCrest(LG.team[id], 40, y - 1, 13);
+    txt(58, y, TEAMS[LG.team[id]].name, (id == 0) ? C_YELLOW : C_WHITE);
     snprintf(buf, sizeof buf, "%2d %2d %2d %2d %3d %4d", r->p, r->w, r->d, r->l, r->gf - r->ga, r->pts);
     txt(250, y, buf, C_WHITE);
   }
+  ctxt(204, (LG.league > 0 && LG.league < 2) ? "Verde: sobe | Vermelho: cai" : ((LG.league == 0) ? "Vermelho: rebaixamento" : "Verde: acesso"), C_GREY, 240);
   if (MGR.active && LG.done) { SCENE = SC_MGR; return; }
   if (LG.done) {
     int pos = 1;
-    for (int i = 0; i < NL; i++) if (ids[i] == 0) pos = i + 1;
+    for (int i = 0; i < LG.n; i++) if (ids[i] == 0) pos = i + 1;
     box(90, 212, 300, 46, C_PANEL);
     if (pos == 1) ctxt(216, "VOCE E O CAMPEAO!", C_YELLOW, 240);
     else { snprintf(buf, sizeof buf, "Terminou em %do lugar", pos); ctxt(216, buf, C_YELLOW, 240); }
@@ -393,7 +403,7 @@ static void sceneLeague(void) {
     int i = leagueFixture();
     int a = LG.rounds[LG.round - 1][i][0], b = LG.rounds[LG.round - 1][i][1];
     int o = (a == 0) ? b : a;
-    snprintf(buf, sizeof buf, "RODADA %d/%d:  %s x %s", LG.round, NL - 1, TEAMS[LG.team[0]].shortn, TEAMS[LG.team[o]].shortn);
+    snprintf(buf, sizeof buf, "RODADA %d/%d:  %s x %s", LG.round, LG.n - 1, TEAMS[LG.team[0]].shortn, TEAMS[LG.team[o]].shortn);
     ctxt(214, buf, C_WHITE, 240);
     ctxt(238, "X jogar  [] artilharia  TRIANGULO sai", C_GREY, 240);
     if (hit(B_CROSS)) leaguePlay();
@@ -478,6 +488,7 @@ static void sceneCup(void) {
     int mine = (a == CP.user || b == CP.user);
     snprintf(buf, sizeof buf, "%s  x  %s", TEAMS[a].name, TEAMS[b].name);
     ctxt(y, buf, mine ? C_YELLOW : C_WHITE, 240);
+    drawCrest(a, 70, y - 2, 15); drawCrest(b, 396, y - 2, 15);
   }
   ctxt(240, "X jogar    TRIANGULO sair (progresso salvo)", C_GREY, 240);
   if (hit(B_CROSS)) cupPlay();
@@ -531,15 +542,13 @@ void onMatchEnd(int s1, int s2) {
   else SCENE = SC_MENU;
 }
 
+static int titlePick = 0;
 static void sceneTitle(void) {
-  drawBG(T_MENU); 
-  if (T_TITLE >= 0) plat_blit(T_TITLE, 0, 0, 0, 0, 10, 20, 255, 255, 255, 255);
-  else ctxt(60, "SUPER PIXEL SOCCER PSP", C_YELLOW, 240);
-  static const int kits[5] = { KIT_NEYMAR, KIT_MESSI, KIT_PELE, KIT_CR7, KIT_MARA };
-  int t = TICK / 8;
-  for (int i = 1; i <= 5; i++) drawKit(kits[i - 1], ((t + i) % 2 == 0) ? 1 : 2, 100 + i * 60, 215);
-  if ((TICK / 30) % 2 == 0) ctxt(148, "PRESSIONE START", C_WHITE, 240);
-  ctxt(250, "Edicao Definitiva - jogo de fas", C_GREY, 240);
+  drawBG(T_TITLEBG[titlePick] >= 0 ? T_TITLEBG[titlePick] : T_MENU);
+  if (T_TITLE >= 0) plat_blit_scaled(T_TITLE, 0, 0, 460, 100, 6, 6, 280, 61, 0);
+  else ctxt(30, "SUPER PIXEL SOCCER PSP", C_YELLOW, 150);
+  if ((TICK / 30) % 2 == 0) ctxt(236, "PRESSIONE START", C_WHITE, 120);
+  ctxt(254, "Edicao Definitiva - jogo de fas", C_GREY, 130);
   if (hit(B_START) || hit(B_CROSS)) SCENE = SC_MENU;
 }
 
@@ -550,16 +559,16 @@ static void sceneMenu(void) {
   if (mgrSaved()) acts[n++] = A_MCONT;
   for (int a = A_FRIENDLY; a <= A_QUIT; a++) acts[n++] = a;
   if (menuSel >= n) menuSel = 0;
-  drawBG(T_MENU); 
-  ctxt(6, "MENU PRINCIPAL", C_YELLOW, 240);
+  drawBG(T_MAINBG >= 0 ? T_MAINBG : T_MENU);
+  ctxt(6, "MENU PRINCIPAL", C_YELLOW, 112);
   int rows = 9, top = clampi(menuSel - 4, 0, n > rows ? n - rows : 0);
   for (int i = top; i < n && i < top + rows; i++) {
     int y = 26 + (i - top) * 22;
-    if (menuSel == i) box(120, y - 4, 240, 20, C_SEL);
-    ctxt(y, labels[acts[i]], (menuSel == i) ? C_BLACK : C_WHITE, 240);
+    if (menuSel == i) box(6, y - 4, 212, 20, C_SEL);
+    ctxt(y, labels[acts[i]], (menuSel == i) ? C_BLACK : C_WHITE, 112);
   }
-  if (top > 0) ctxt(20, "^", C_YELLOW, 240);
-  if (top + rows < n) ctxt(226, "v", C_YELLOW, 240);
+  if (top > 0) ctxt(16, "^", C_YELLOW, 112);
+  if (top + rows < n) ctxt(226, "v", C_YELLOW, 112);
   { char nb[40]; snprintf(nb, sizeof nb, "%d/%d", menuSel + 1, n); txt(430, 258, nb, C_GREY); }
   if (hit(B_UP)) menuSel = (menuSel > 0) ? menuSel - 1 : n - 1;
   if (hit(B_DOWN)) menuSel = (menuSel < n - 1) ? menuSel + 1 : 0;
@@ -696,6 +705,7 @@ static void scenePrematch(void) {
   const Team *ta = &TEAMS[PRE.a], *tb = &TEAMS[PRE.b];
   box(20, 24, 190, 84, C_PANEL); box(270, 24, 190, 84, C_PANEL);
   ctxt(30, ta->name, C_YELLOW, 115); ctxt(30, tb->name, C_YELLOW, 365);
+  drawCrest(PRE.a, 24, 28, 24); drawCrest(PRE.b, 422, 28, 24);
   int fa = ta->nkits ? ta->kits[0] : ta->kit, fb = tb->nkits ? tb->kits[0] : tb->kit;
   int ph = (TICK / 10) % 2 ? 1 : 2;
   drawKit(fa, ph, 90, 84); drawKit(ta->gk, 0, 140, 84);
@@ -745,13 +755,16 @@ static void sceneTeamSel(void) {
     int y = 30 + (i - top) * 22;
     int dis = (TS.avoid == i);
     if (TS.idx == i) box(20, y - 3, 190, 19, C_SEL);
-    txt(28, y + 1, TEAMS[i].name, (TS.idx == i) ? C_BLACK : (dis ? C_GREY : C_WHITE));
+    drawCrest(i, 24, y - 1, 15);
+    txt(44, y + 1, TEAMS[i].name, (TS.idx == i) ? C_BLACK : (dis ? C_GREY : C_WHITE));
   }
   if (top > 0) txt(196, 22, "^", C_YELLOW);
   if (top + 9 < n) txt(196, 230, "v", C_YELLOW);
   const Team *tm = &TEAMS[TS.idx];
   box(230, 30, 230, 176, C_PANEL);
   ctxt(38, tm->name, C_YELLOW, 345);
+  drawCrest(TS.idx, 236, 34, 26);
+  if (TS.idx < NCLUBS) ctxt(50, LEAGUE_NAMES[clampi(LEAGUE_OF[TS.idx], 0, 2)], C_GREY, 345);
   int nk = tm->nkits ? tm->nkits : 3;
   for (int i = 1; i <= nk; i++) {
     int k = tm->nkits ? tm->kits[i - 1] : tm->kit;
@@ -792,7 +805,7 @@ static const int STAR_KITS[12] = { KIT_NEYMAR, KIT_NEY13, KIT_MESSI, KIT_PELE, K
 static const char *STAR_NAMES[12] = { "NEYMAR", "NEY 13", "MESSI", "PELE", "CR7", "DINHO", "RIBERY", "CR7 BR", "PELE BR", "DIEGO", "CRUYFF", "KAISER" };
 
 static void sceneTrainSel(void) {
-  drawBG(T_MENU);
+  drawBG(T_TRAINBG >= 0 ? T_TRAINBG : T_MENU);
   ctxt(10, "TREINO - ESCOLHA O CRAQUE", C_YELLOW, 240);
   for (int i = 0; i < 12; i++) {
     int col = i % 6, row = i / 6;
@@ -857,7 +870,7 @@ static void sceneOpts(void) {
 
 static void sceneHelp(void) {
   drawBG(T_MENU); 
-  ctxt(8, helpPage == 0 ? "COMO JOGAR - CONTROLES" : "COMO JOGAR - REGRAS E DICAS", C_YELLOW, 240);
+  ctxt(8, helpPage == 0 ? "COMO JOGAR - CONTROLES" : (helpPage == 1 ? "COMO JOGAR - REGRAS E DICAS" : "COMO JOGAR - MECANICAS NOVAS"), C_YELLOW, 240);
   static const char *p0[] = {
     "DIRECIONAL / ANALOGICO   mover o jogador", "X (com bola)   passe rasteiro na direcao",
     "[] (com bola)   passe alto (lob)", "O (segure e solte)   chute com forca",
@@ -870,10 +883,17 @@ static void sceneHelp(void) {
     "FOLEGO: a barra verde mostra o cansaco; ", "substitua quem esta vermelho (3 por jogo).",
     "TATICA: mentalidade, pressao, largura e", "marcacao mudam o comportamento do time.",
     "MANAGER: monte o elenco, treine, contrate", "e cumpra a meta da diretoria." };
-  const char **pg = helpPage == 0 ? p0 : p1;
+  static const char *p2[] = {
+    "TRIANGULO (com bola)   GINGADO: arrancada lateral", "que derruba o marcador que da o bote (sem falta).",
+    "Gasta folego e recarrega em ~1,3 segundo.", "L + X   PASSE EM PROFUNDIDADE: a bola vai para o",
+    "espaco a frente do companheiro que corre.", "L + O (segure e solte)   CHUTE COLOCADO: sai fora",
+    "da trave e faz a curva (barra azul). Menos forca.", "BOLA ALTA perto de um jogador = CABECEIO. Segure",
+    "O para cabecear ao gol ou X para passar de cabeca.", "L (sem bola) tambem troca de jogador. Cruze com []." };
+  const char **pg = helpPage == 0 ? p0 : (helpPage == 1 ? p1 : p2);
   for (int i = 0; i < 10; i++) txt(26, 30 + i * 18, pg[i], (i % 2 == 0) ? C_WHITE : C_GREY);
   ctxt(232, "ESQ/DIR muda a pagina    TRIANGULO volta", C_GREY, 240);
-  if (hit(B_LEFT) || hit(B_RIGHT)) helpPage = !helpPage;
+  if (hit(B_RIGHT)) helpPage = (helpPage + 1) % 3;
+  if (hit(B_LEFT)) helpPage = (helpPage + 2) % 3;
   if (hit(B_TRIANGLE) || hit(B_CROSS)) SCENE = SC_MENU;
 }
 
@@ -882,6 +902,7 @@ static void sceneResult(void) {
   drawBG(T_MENU); 
   ctxt(26, "RESULTADO FINAL", C_YELLOW, 240);
   ctxt(70, TEAMS[RES.t1].name, C_WHITE, 240);
+  drawCrest(RES.t1, 150, 62, 24); drawCrest(RES.t2, 306, 122, 24);
   snprintf(buf, sizeof buf, "%d  x  %d", RES.s1, RES.s2);
   ctxt(100, buf, C_YELLOW, 240);
   ctxt(130, TEAMS[RES.t2].name, C_WHITE, 240);
@@ -907,9 +928,20 @@ void game_init(void) {
   plat_present();
   T_ATLAS = plat_load_tex("gfx/atlas.png");
   T_ATLAS2 = plat_load_tex("gfx/atlas2.png");
+  T_ATLAS3 = plat_load_tex("gfx/atlas3.png");
+  T_RING = plat_load_tex("gfx/pitch_ring.png");
   T_BG[0] = plat_load_tex_fast("gfx/bg_field.png");
   T_BG_COURT = plat_load_tex_fast("gfx/bg_court.png");
   T_MENU = plat_load_tex_fast("gfx/menu.png");
+  T_MAINBG = plat_load_tex_fast("gfx/menu_main.png");
+  T_TITLEBG[0] = plat_load_tex_fast("gfx/title_a.png");
+  T_TITLEBG[1] = plat_load_tex_fast("gfx/title_b.png");
+  T_TRAINBG = plat_load_tex_fast("gfx/menu_train.png");
+  T_OFFICE = plat_load_tex_fast("gfx/office.png");
+  T_OFFICE_DARK = plat_load_tex_fast("gfx/office_dark.png");
+  T_CRESTS = plat_load_tex("gfx/crests.png");
+  titlePick = rand() % 2;
+  initLeagues();
   T_COACH = plat_load_tex("gfx/coaches.png");
   T_STAND = plat_load_tex("gfx/stand.png");
   T_CROWD[0] = plat_load_tex("gfx/crowd_gol.png"); T_CROWD[1] = plat_load_tex("gfx/crowd_quiet.png");
@@ -967,7 +999,7 @@ int game_debug(int what) {
     case 2: return CP.champion;
     case 3: return CP.alive;
     case 4: return PEN.active;
-    case 5: { int s = 0; for (int i = 0; i < NL; i++) s += LG.tb[i].p; return s; }
+    case 5: { int s = 0; for (int i = 0; i < LG.n; i++) s += LG.tb[i].p; return s; }
     case 6: return saveKind;
   }
   return 0;
@@ -982,11 +1014,12 @@ void game_debug_set(int what, int v) {
 void leagueStart(int team) { newLeague(team); }
 void leaguePlayMatch(void) { leaguePlay(); }
 int leagueIsDone(void) { return LG.done; }
+int leagueSize(void) { return LG.n; }
 int leagueRoundNo(void) { return LG.round; }
 int leagueUserPos(void) {
-  int ids[NL]; sortedLeague(ids);
-  for (int i = 0; i < NL; i++) if (ids[i] == 0) return i + 1;
-  return NL;
+  int ids[NLMAX]; sortedLeague(ids);
+  for (int i = 0; i < LG.n; i++) if (ids[i] == 0) return i + 1;
+  return LG.n;
 }
 int leagueGoalDiff(void) { return LG.tb[0].gf - LG.tb[0].ga; }
 int leagueLosses(void) { return LG.tb[0].l; }
@@ -1008,4 +1041,4 @@ void leagueSimUser(void) {
 }
 void leagueWrite(FILE *f) { fwrite(&LG, sizeof(LG), 1, f); }
 int leagueRead(FILE *f) { int ok = (fread(&LG, sizeof(LG), 1, f) == 1); if (ok) LG.active = 1; return ok; }
-int leagueSortedId(int pos) { int ids[NL]; sortedLeague(ids); return LG.team[ids[clampi(pos, 0, NL - 1)]]; }
+int leagueSortedId(int pos) { int ids[NLMAX]; sortedLeague(ids); return LG.team[ids[clampi(pos, 0, LG.n - 1)]]; }

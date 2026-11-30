@@ -53,10 +53,11 @@ typedef struct {
   float x, y, vx, vy, fx, fy;
   int kick, stun, tack, anim, hold, moving, kit;
   int nameIdx, yellow, out, ka, da, roster;
+  int skill, skillcd, ha;                 /* gingado (ativo/recarga) e animacao de cabeceio */
   float pace, shot, defn, sta;
 } Player;
 
-typedef struct { float x, y, z, vx, vy, vz; Player *owner; int last; Player *lastp; } Ball;
+typedef struct { float x, y, z, vx, vy, vz, spin; Player *owner; int last; Player *lastp; } Ball;
 
 typedef struct {
   int team[3];
@@ -65,6 +66,7 @@ typedef struct {
   int state, st, np, freeze, halfFrames, scorer, kickTeam, humanShot;
   int paused, pmenu, pkind, active, psel, rule, chal, single;
   float charge;
+  int curve;                              /* L segurado durante a carga do chute: chute colocado com efeito */
   int foulT, foulPen, foulKind, reds[3], yellows[3];
   int gn[3][16], gnc[3];
   Player *offQ; int offT, rpos, rtick;
@@ -88,6 +90,12 @@ extern Opt OPT;
 extern Team TEAMS[NTEAMS];
 extern Tac UserTac;
 extern int SCENE, TICK, UserForm, NextRule, NextChal;
+extern int T_CRESTS, T_MAINBG, T_TITLEBG[2], T_TRAINBG, T_OFFICE, T_OFFICE_DARK;
+extern int LEAGUE_OF[NTEAMS];
+extern const char *LEAGUE_NAMES[3];
+void initLeagues(void);
+void drawCrest(int team, float x, float y, int size);
+extern int T_ATLAS3, T_RING;
 extern int T_ATLAS, T_ATLAS2, T_BG[14], T_STAND, T_BG_COURT, T_TITLE, T_FONT, T_COACH, T_MENU, T_CROWD[4];
 #define T_BG_FIELD T_BG[0]
 extern int S_KICK, S_WHISTLE, S_GOAL, S_POST, S_CHEER, S_MUSIC, S_AMB;
@@ -130,6 +138,7 @@ void saveOpt(void);
 void loadOpt(void);
 
 extern int dbgFouls, dbgReds, dbgYellows, dbgPens, dbgAllAI, dbgOffside, dbgReplays;
+extern int dbgHeaders, dbgSkills, dbgDodges, dbgCurves, dbgCurveGoals, dbgThrough, dbgCrosses;
 void matchPenaltyDone(int att, int goal);
 void startMatchPenalty(int att);
 void newMatch(int t1, int t2, int futsal, int training, int trainKit, int mode);
@@ -155,6 +164,7 @@ typedef struct {
   Tac tac; int form, train;
   MPl market[8]; int nmarket;
   int injuries, trophies[5], lastPrize, lastIncome, lastWages, boardGoal, scorerBest;
+  int league, conf, stadium, sponsor, failed, fired, leagueOf[NTEAMS], seasonsPlayed, news;
 } Mgr;
 extern Mgr MGR;
 int mgrAssign(int slot, int role, int *nameIdx, float *pace, float *shot, float *defn, int *roster);
@@ -173,6 +183,7 @@ void leagueSetUseMatch(int v);
 int leagueScorers(int *team, int *name, int *goals, int max);
 void leaguePlayMatch(void);
 int leagueIsDone(void);
+int leagueSize(void);
 int leagueRoundNo(void);
 int leagueUserPos(void);
 int leagueGoalDiff(void);
