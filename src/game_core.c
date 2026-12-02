@@ -9,7 +9,7 @@ int SCENE = SC_TITLE, TICK = 0, UserForm = 0, NextRule = 0, NextChal = -1;
 int T_CRESTS = -1, T_MAINBG = -1, T_TITLEBG[2] = { -1, -1 }, T_TRAINBG = -1, T_OFFICE = -1, T_OFFICE_DARK = -1;
 int LEAGUE_OF[NTEAMS];
 const char *LEAGUE_NAMES[3] = { "SERIE OURO", "SERIE PRATA", "SERIE BRONZE" };
-int T_ATLAS3 = -1, T_RING = -1;
+int T_ATLAS3 = -1, T_ATLAS4 = -1, T_RING = -1;
 int T_ATLAS = -1, T_ATLAS2 = -1, T_BG[14] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 }, T_STAND = -1, T_BG_COURT = -1, T_TITLE = -1, T_FONT = -1, T_COACH = -1, T_MENU = -1;
 int T_CROWD[4] = { -1, -1, -1, -1 };
 int S_KICK = -1, S_WHISTLE = -1, S_GOAL = -1, S_POST = -1, S_CHEER = -1, S_MUSIC = -1, S_AMB = -1;
@@ -78,18 +78,48 @@ int bgForTheme(int theme) {
 int bgTex(void) { return M.futsal ? T_BG_COURT : bgForTheme(OPT.stadium); }
 
 /* ---------------- utilitarios ---------------- */
-static int cur[12], prv[12];
-static int AX, AY;
+/* pads: 0 = controle fisico deste console, 1 = time 1, 2 = time 2. Fora de rede, o pad 1 e copia do 0.
+   Em rede, os pads 1 e 2 vem do lockstep (iguais nos dois consoles). */
+static int curP[3][12], prvP[3][12], AXP[3], AYP[3], padSel = 1;
+#define cur curP[padSel]
+#define prv prvP[padSel]
+#define AX AXP[padSel]
+#define AY AYP[padSel]
 
 void readPad(void) {
-  memcpy(prv, cur, sizeof(cur));
-  plat_input(cur, &AX, &AY);
+  memcpy(prvP[0], curP[0], sizeof curP[0]);
+  plat_input(curP[0], &AXP[0], &AYP[0]);
+  if (!M.net) { memcpy(prvP[1], curP[1], sizeof curP[1]); memcpy(curP[1], curP[0], sizeof curP[0]); AXP[1] = AXP[0]; AYP[1] = AYP[0]; }
 }
 int hit(int b) { return cur[b] && !prv[b]; }
 int held(int b) { return cur[b]; }
+int hitRaw(int b) { return curP[0][b] && !prvP[0][b]; }
+/* empacota o controle fisico para enviar: 12 botoes + analogico em 4 bits cada eixo */
+unsigned netPackLocal(void) {
+  unsigned m = 0;
+  for (int i = 0; i < 12; i++) if (curP[0][i]) m |= 1u << i;
+  int ax = AXP[0] / 8, ay = AYP[0] / 8;                  /* -16..15 */
+  m |= (unsigned)(clampi(ax, -16, 15) + 16) << 12;
+  m |= (unsigned)(clampi(ay, -16, 15) + 16) << 18;
+  return m;
+}
+static void unpackPad(int pad, unsigned m) {
+  memcpy(prvP[pad], curP[pad], sizeof curP[pad]);
+  for (int i = 0; i < 12; i++) curP[pad][i] = (m >> i) & 1;
+  AXP[pad] = ((int)((m >> 12) & 31) - 16) * 8; AYP[pad] = ((int)((m >> 18) & 31) - 16) * 8;
+}
+void netPads(unsigned in1, unsigned in2) { unpackPad(1, in1); unpackPad(2, in2); }
 
 float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
-float prob(void) { return (float)rand() / (float)RAND_MAX; }
+/* gerador da simulacao: o mesmo nos dois consoles do Ad Hoc quando a semente e igual */
+static unsigned simS = 2463534242u;
+void simSeed(unsigned sd) { simS = sd ? sd : 2463534242u; }
+unsigned rnd32(void) { simS ^= simS << 13; simS ^= simS >> 17; simS ^= simS << 5; return simS; }
+float prob(void) { return (float)(rnd32() >> 8) * (1.0f / 16777216.0f); }
+static int humanTeam(int t) { return t == 1 || (t == 2 && M.net); }
+static Player *ctrlOf(int t) { return t == 1 ? M.ctrl : (M.net ? M.ctrl2 : NULL); }
+#define SETCTRL(t, q) do { if ((t) == 1) M.ctrl = (q); else if ((t) == 2 && M.net) M.ctrl2 = (q); } while (0)
+Player *localCtrl(void) { return (M.net && M.localTeam == 2) ? M.ctrl2 : M.ctrl; }
 float rndf(float a, float b) { return a + prob() * (b - a); }
 float dist(float ax, float ay, float bx, float by) { float dx = ax - bx, dy = ay - by; return sqrtf(dx * dx + dy * dy); }
 float normf(float dx, float dy, float *ox, float *oy) {
@@ -299,15 +329,17 @@ static void startKickoff(int ti);
 
 static void aiTactic(Tac *t, int str) {
   t->ment = (str >= 4) ? ((prob() < 0.6f) ? 2 : 1) : ((str <= 2) ? ((prob() < 0.5f) ? 0 : 1) : 1);
-  t->press = rand() % 3; t->width = rand() % 3; t->mark = rand() % 2;
+  t->press = (int)(rnd32() % 3); t->width = (int)(rnd32() % 3); t->mark = (int)(rnd32() % 2);
 }
 
+static int netStarting = 0, netForm2 = 0;
+static Tac netTac2;
 void newMatch(int t1, int t2, int futsal, int training, int trainKit, int mode) {
   memset(&M, 0, sizeof(M)); curveLive = 0;
   M.team[1] = t1; M.team[2] = t2; M.mode = mode;
   M.futsal = futsal; M.training = training; M.trainKit = trainKit;
   M.half = 1; M.dir[1] = 1; M.dir[2] = -1; M.active = 1; M.subsLeft = 3;
-  M.mgr = (MGR.active && mode == MODE_LEAGUE && t1 == MGR.team);
+  M.mgr = (!netStarting && MGR.active && mode == MODE_LEAGUE && t1 == MGR.team);
   M.rule = NextRule; NextRule = 0; M.chal = NextChal; NextChal = -1;
   int big = ((OPT.big || M.mgr) && !futsal && !training);
   setFieldSize(big);
@@ -317,13 +349,14 @@ void newMatch(int t1, int t2, int futsal, int training, int trainKit, int mode) 
   int kind = futsal ? 1 : (big ? 2 : 0);
   M.nform = futsal ? 5 : (big ? 11 : 6);
   for (int ti = 1; ti <= 2; ti++) {
-    int fi = (ti == 1) ? (M.mgr ? MGR.form : UserForm) : rand() % formCount(kind);
+    int fi = (ti == 1) ? (M.mgr ? MGR.form : UserForm) : (netStarting ? netForm2 : (int)(rnd32() % formCount(kind)));
     fi = clampi(fi, 0, formCount(kind) - 1);
     M.formIdx[ti] = fi;
     M.form[ti] = futsal ? FORMS5[fi] : (big ? FORMS11[fi] : FORMS6[fi]);
   }
   M.tac[1] = M.mgr ? MGR.tac : UserTac;
   aiTactic(&M.tac[2], TEAMS[t2].str);
+  if (netStarting) M.tac[2] = netTac2;
   M.ball.x = FL / 2; M.ball.y = FW / 2; M.ball.last = 1;
   for (int ti = 1; ti <= 2; ti++) {
     int list[11], n = 0;
@@ -392,6 +425,7 @@ static void startKickoff(int ti) {
     if (h) { h->x = 300; h->y = FW / 2; b->x = 310; b->y = FW / 2; b->owner = NULL; }
   } else {
     M.ctrl = nearestField(1, b->x, b->y, NULL);
+    if (M.net) M.ctrl2 = nearestField(2, b->x, b->y, NULL);
   }
   M.cx = clampf(b->x, 180, FL - 180); M.cy = clampf(b->y, 120, FW - 120);
 }
@@ -443,7 +477,7 @@ static void doShoot(Player *p, float power, int hasAim, float ax, float ay, int 
   float err = ((1.15f - power) * 0.10f + 0.015f) / clampf(p->shot, 0.85f, 1.15f);
   err *= (0.75f + 0.25f * p->sta);
   if (curve) err *= 0.55f;
-  if (p->t == 2 || !M.humanShot) err += (3 - OPT.diff) * 0.012f;
+  if ((p->t == 2 && !M.net) || !M.humanShot) err += (3 - OPT.diff) * 0.012f;
   float ang = atan2f(dy, dx) + rndf(-err, err);
   float sp = (6.5f + power * 8) * clampf(p->shot, 0.85f, 1.15f) * M.bsp;
   if (curve) sp *= 0.88f;
@@ -567,7 +601,7 @@ static void doPassTo(Player *p, Player *q, int lob, int human) {
     b->vx = dx * sp; b->vy = dy * sp; b->vz = 0;
   }
   playSnd(S_KICK);
-  if (human && p->t == 1 && !q->gk) M.ctrl = q;
+  if (human && !q->gk) SETCTRL(p->t, q);
 }
 
 static void doPass(Player *p, int lob, float fxv, float fyv, int human) {
@@ -578,8 +612,8 @@ static void doPass(Player *p, int lob, float fxv, float fyv, int human) {
 static void startSkill(Player *p, float dx, float dy) {
   float px = -p->fy, py = p->fx;
   float side = (dx * px + dy * py >= 0) ? 1.0f : -1.0f;
-  if (dx == 0 && dy == 0) side = (rand() & 1) ? 1.0f : -1.0f;
-  p->skill = 22; p->skillcd = 80; p->sta = fmaxf(0, p->sta - 0.05f);
+  if (dx == 0 && dy == 0) side = (rnd32() & 1) ? 1.0f : -1.0f;
+  p->skill = (p->kit == KIT_NEYMAR) ? 26 : 22; p->skillcd = (p->kit == KIT_NEYMAR) ? 55 : 80; p->sta = fmaxf(0, p->sta - 0.05f);
   p->vx += px * side * 2.6f * M.spd; p->vy += py * side * 2.6f * M.spd;
   dbgSkills++;
 }
@@ -594,7 +628,7 @@ static int attemptTackle(Player *p, Player *o) {
   chance += (p->defn - 1.0f) * 0.4f;
   if (prob() < chance) {
     o->stun = 30; b->owner = p; b->last = p->t; b->lastp = p; p->hold = 0;
-    if (p->t == 1 && !p->gk) M.ctrl = p;
+    if (humanTeam(p->t) && !p->gk) SETCTRL(p->t, p);
     return 1;
   }
   p->stun = 22;
@@ -618,6 +652,7 @@ static void callFoul(Player *fouler, Player *victim) {
   if (red) {
     fouler->out = 1; M.reds[fouler->t]++; dbgReds++;
     if (M.ctrl == fouler) M.ctrl = NULL;
+    if (M.ctrl2 == fouler) M.ctrl2 = NULL;
     snprintf(M.msg, sizeof M.msg, "CARTAO VERMELHO: %s", playerName(fouler));
   } else if (yel) snprintf(M.msg, sizeof M.msg, "CARTAO AMARELO: %s", playerName(fouler));
   else snprintf(M.msg, sizeof M.msg, "FALTA!");
@@ -776,7 +811,11 @@ static Tgt aiWithBall(Player *p) {
     int press = (nd < 24 * rs && prob() < 0.10f);
     int better = (sc > 1.3f && prob() < 0.02f + 0.01f * tc->ment);
     int stale = (p->hold > 150 && prob() < 0.05f);
-    if (press || better || stale) { doPassTo(p, q, (sc > 1.0f && prob() < 0.2f) ? 1 : 0, 0); return (Tgt){ p->x, p->y, 0 }; }
+    if (press || better || stale) {
+      int mode = (sc > 1.0f && prob() < 0.2f) ? 1 : 0;
+      if (!M.futsal && (q->x - p->x) * dir > 60 * SCL && !q->gk && !wouldBeOffside(p, q) && prob() < 0.30f) mode = 2;   /* enfiada */
+      doPassTo(p, q, mode, 0); return (Tgt){ p->x, p->y, 0 };
+    }
   }
   float ty = gyc + sinf(M.hf / 45.0f + p->i) * 70 * SCL;
   if (no && nd < 70 * rs && (no->x - p->x) * dir > 0) ty = (no->y > p->y) ? p->y - 70 * SCL : p->y + 70 * SCL;
@@ -807,10 +846,18 @@ static Tgt aiPlayer(Player *p) {
   for (int k = 0; k < M.np; k++) {
     Player *q = &M.pl[k];
     if (q->t != ti || q->gk || q->out || q == p) continue;
-    if (ti == 1 && q == M.ctrl) continue;
+    if (q == ctrlOf(ti)) continue;
     if (dist(q->x, q->y, b->x, b->y) < dp) rank++;
   }
   if (o && o->t == ti) {
+    if (!M.futsal && o != p && !o->gk && (rank == 1 || rank == 2) && dist(p->x, p->y, o->x, o->y) < 230 * SCL) {
+      /* apoio: os dois mais proximos oferecem linha de passe em angulos opostos, a frente do portador */
+      float side = (rank == 1) ? ((p->y >= o->y) ? 1.0f : -1.0f) : ((p->y >= o->y) ? -1.0f : 1.0f);
+      if (rank == 2) side = -((hy >= o->y) ? 1.0f : -1.0f) * -1.0f;
+      float sx = clampf(o->x + dir * 55 * SCL, 40, FL - 40), sy = clampf(o->y + side * 80 * SCL, 30, FW - 30);
+      float dh = dist(sx, sy, hx, hy);
+      if (dh < 320 * SCL) { float w = 0.65f; return (Tgt){ sx * w + hx * (1 - w), sy * w + hy * (1 - w), 1 }; }
+    }
     float reach = (f[0] > 0.5f) ? 100.0f : ((f[0] > 0.34f) ? 60.0f : 25.0f);
     reach *= (0.8f + 0.25f * tc->ment) * SCL;
     float x = clampf(hx + dir * reach, 40, FL - 40), y = hy;
@@ -871,6 +918,7 @@ static void movePlayer(Player *p, float tx, float ty, float sf) {
 }
 
 static Tgt humanControl(Player *p) {
+  float *chg = (p->t == 2) ? &M.charge2 : &M.charge; int *cvv = (p->t == 2) ? &M.curve2 : &M.curve;
   Ball *b = &M.ball;
   float dx, dy; dirInput(&dx, &dy);
   float sf = 1.0f;
@@ -880,20 +928,20 @@ static Tgt humanControl(Player *p) {
   float fx = p->fx, fy = p->fy;
   if (dx != 0 || dy != 0) normf(dx, dy, &fx, &fy);
   if (has) {
-    if (hit(B_CROSS)) { doPass(p, held(B_L) ? 2 : 0, fx, fy, 1); M.charge = 0; M.curve = 0; }
-    else if (hit(B_SQUARE)) { doPass(p, 1, fx, fy, 1); M.charge = 0; M.curve = 0; }
+    if (hit(B_CROSS)) { doPass(p, held(B_L) ? 2 : 0, fx, fy, 1); *chg = 0; *cvv = 0; }
+    else if (hit(B_SQUARE)) { doPass(p, 1, fx, fy, 1); *chg = 0; *cvv = 0; }
     else if (hit(B_TRIANGLE) && p->skillcd <= 0 && p->skill <= 0 && p->stun <= 0 && p->sta > 0.10f) startSkill(p, dx, dy);
     if (b->owner == p) {
-      if (held(B_CIRCLE)) { M.charge = fminf(1.0f, M.charge + 1.0f / 40.0f); if (held(B_L)) M.curve = 1; }
-      else if (M.charge > 0) {
+      if (held(B_CIRCLE)) { *chg = fminf(1.0f, *chg + 1.0f / 40.0f); if (held(B_L)) *cvv = 1; }
+      else if (*chg > 0) {
         M.humanShot = 1;
-        doShoot(p, fmaxf(0.25f, M.charge), 1, fx, fy, M.curve || held(B_L));
-        M.charge = 0; M.curve = 0;
+        doShoot(p, fmaxf(0.25f, *chg), 1, fx, fy, *cvv || held(B_L));
+        *chg = 0; *cvv = 0;
       }
     }
   } else {
-    M.charge = 0; M.curve = 0;
-    if (hit(B_CROSS) || hit(B_L)) { Player *n = nearestField(1, b->x, b->y, p); if (n) M.ctrl = n; }
+    *chg = 0; *cvv = 0;
+    if (hit(B_CROSS) || hit(B_L)) { Player *n = nearestField(p->t, b->x, b->y, p); if (n) SETCTRL(p->t, n); }
     if (hit(B_CIRCLE) && p->tack <= 0 && p->stun <= 0) p->tack = 36;
     if (p->tack > 28 && b->owner && b->owner->t != p->t && dist(p->x, p->y, b->owner->x, b->owner->y) < 15 * M.rs) {
       attemptTackle(p, b->owner); p->tack = 26;
@@ -901,6 +949,8 @@ static Tgt humanControl(Player *p) {
   }
   return (Tgt){ p->x + dx * 40, p->y + dy * 40, (dx != 0 || dy != 0) ? sf : 0 };
 }
+
+static Tgt humanControlPad(Player *p) { int o = padSel; padSel = (p->t == 2) ? 2 : 1; Tgt t = humanControl(p); padSel = o; return t; }
 
 /* ---------------- bola ---------------- */
 static void setPiece(int ti, float x, float y) {
@@ -933,7 +983,7 @@ static void setPiece(int ti, float x, float y) {
     }
     M.freeze = 75;
   }
-  if (ti == 1 && !q->gk) M.ctrl = q;
+  if (humanTeam(ti) && !q->gk) SETCTRL(ti, q);
 }
 
 static void onGoal(int ti) {
@@ -941,7 +991,7 @@ static void onGoal(int ti) {
   M.score[ti]++; M.state = ST_GOAL; M.st = 170; M.scorer = ti;
   Player *lp = M.ball.lastp;
   if (lp && lp->t == ti && ti == 1 && M.mgr && lp->roster >= 0) mgrCredit(lp->roster);
-  if (M.gnc[ti] < 16) M.gn[ti][M.gnc[ti]++] = (lp && lp->t == ti) ? lp->nameIdx : rand() % 64;
+  if (M.gnc[ti] < 16) M.gn[ti][M.gnc[ti]++] = (lp && lp->t == ti) ? lp->nameIdx : (int)(rnd32() % 64);
   playSnd(S_GOAL); playSnd(S_CHEER);
 }
 
@@ -1000,7 +1050,8 @@ static void updateBall(void) {
    o jogador controlado decide: O = cabeceia pro gol, X = passe de cabeca */
 static void doHeader(Player *h) {
   Ball *b = &M.ball;
-  int human = (h->t == 1 && h == M.ctrl && !dbgAllAI);
+  int human = (h == ctrlOf(h->t) && !dbgAllAI);
+  int padOld = padSel; padSel = (h->t == 2) ? 2 : 1;
   float ax = atkX(h->t), gyc = goalCY();
   float dg = dist(h->x, h->y, ax, gyc), dog = dist(h->x, h->y, ownX(h->t), gyc);
   int mode;                                   /* 0 gol, 1 passe, 2 afasta */
@@ -1029,7 +1080,7 @@ static void doHeader(Player *h) {
     else {
       float d = normf(q->x - h->x, q->y - h->y, &dx, &dy);
       sp = clampf((3.2f + d * 0.012f / SCL) * M.bsp, 3.5f * M.bsp, 8.0f * M.bsp);
-      if (human && !q->gk) M.ctrl = q;
+      if (human && !q->gk) SETCTRL(h->t, q);
     }
     vz = 0.8f;
   } else {
@@ -1038,6 +1089,7 @@ static void doHeader(Player *h) {
   }
   b->vx = dx * sp; b->vy = dy * sp; b->vz = vz;
   playSnd(S_KICK);
+  padSel = padOld;
 }
 
 static void updatePickup(void) {
@@ -1090,7 +1142,7 @@ static void updatePickup(void) {
   }
   b->owner = best; b->last = best->t; b->lastp = best; best->hold = 0;
   b->vx = b->vy = b->vz = 0;
-  if (best->t == 1 && !best->gk && !M.training) M.ctrl = best;
+  if (humanTeam(best->t) && !best->gk && !M.training) SETCTRL(best->t, best);
 }
 
 static void separatePlayers(void) {
@@ -1112,6 +1164,31 @@ static void separatePlayers(void) {
   }
 }
 
+unsigned stateHash(void) {                  /* resumo do estado para detectar dessincronia */
+  unsigned hsx = 2166136261u;
+  #define MIXI(v) do { hsx = (hsx ^ (unsigned)(v)) * 16777619u; } while (0)
+  for (int k = 0; k < M.np; k++) { MIXI((int)(M.pl[k].x * 16)); MIXI((int)(M.pl[k].y * 16)); }
+  MIXI((int)(M.ball.x * 16)); MIXI((int)(M.ball.y * 16)); MIXI(M.score[1]); MIXI(M.score[2]); MIXI(M.hf); MIXI(M.state);
+  return hsx;
+}
+static int netSaveStr[2], netSaveTeam[2], netHaveSave = 0, netSaveDiff = 2;
+void newNetMatch(int t1, int t2, const Tac *tac1, int form1, const Tac *tac2, int form2, unsigned seed, const int str[2]) {
+  netSaveTeam[0] = t1; netSaveTeam[1] = t2; netSaveStr[0] = TEAMS[t1].str; netSaveStr[1] = TEAMS[t2].str; netHaveSave = 1;
+  netSaveDiff = OPT.diff; OPT.diff = 2;
+  TEAMS[t1].str = str[0]; TEAMS[t2].str = str[1];
+  Tac oldTac = UserTac; int oldForm = UserForm;       /* o time 1 e montado com as opcoes do anfitriao, o 2 com as do convidado */
+  UserTac = *tac1; UserForm = form1; netTac2 = *tac2; netForm2 = form2;
+  simSeed(seed); netStarting = 1;
+  newMatch(t1, t2, 0, 0, 0, MODE_FRIENDLY);
+  netStarting = 0; UserTac = oldTac; UserForm = oldForm;
+  M.net = 1; M.localTeam = 1;
+  M.ctrl = nearestField(1, M.ball.x, M.ball.y, NULL); M.ctrl2 = nearestField(2, M.ball.x, M.ball.y, NULL);
+  memset(curP[1], 0, sizeof curP[1]); memset(prvP[1], 0, sizeof prvP[1]); memset(curP[2], 0, sizeof curP[2]); memset(prvP[2], 0, sizeof prvP[2]);
+}
+void netEndMatch(void) {
+  if (netHaveSave) { TEAMS[netSaveTeam[0]].str = netSaveStr[0]; TEAMS[netSaveTeam[1]].str = netSaveStr[1]; OPT.diff = netSaveDiff; netHaveSave = 0; }
+  M.net = 0;
+}
 static void finishMatch(void) {
   RES.s1 = M.score[1]; RES.s2 = M.score[2];
   RES.t1 = M.team[1]; RES.t2 = M.team[2]; RES.mode = M.mode;
@@ -1134,7 +1211,7 @@ static void updateCamera(void) {
 
 void updateMatch(void) {
   Ball *b = &M.ball;
-  if (hit(B_START) && (M.state == ST_PLAY || M.state == ST_KICK)) { M.paused = 1; M.pmenu = 0; M.pkind = PM_MAIN; return; }
+  if (!M.net && hit(B_START) && (M.state == ST_PLAY || M.state == ST_KICK)) { M.paused = 1; M.pmenu = 0; M.pkind = PM_MAIN; return; }
   for (int k = 0; k < M.np; k++) {
     Player *p = &M.pl[k];
     if (p->kick > 0) p->kick--;
@@ -1151,7 +1228,8 @@ void updateMatch(void) {
   if (M.state == ST_KICK) {
     if (--M.st == 40) playSnd(S_WHISTLE);
     if (M.st <= 0) M.state = ST_PLAY;
-    if (M.ctrl) humanControl(M.ctrl);
+    if (M.ctrl) humanControlPad(M.ctrl);
+    if (M.net && M.ctrl2) humanControlPad(M.ctrl2);
     updateBall(); updateCamera();
     return;
   } else if (M.state == ST_REPLAY) {
@@ -1159,7 +1237,7 @@ void updateMatch(void) {
     return;
   } else if (M.state == ST_GOAL) {
     M.st--;
-    if (M.st == 100 && OPT.replay && replayAvailable() && !M.training) { replayStart(); return; }
+    if (M.st == 100 && OPT.replay && replayAvailable() && !M.training && !M.net) { replayStart(); return; }
     updateBall();
     b->x = clampf(b->x, -30, FL + 30);
     for (int k = 0; k < M.np; k++) { M.pl[k].vx *= 0.8f; M.pl[k].vy *= 0.8f; M.pl[k].moving = 0; }
@@ -1181,14 +1259,14 @@ void updateMatch(void) {
     updateCamera();
     return;
   } else if (M.state == ST_HALF) {
-    if (--M.st <= 0 || hit(B_CROSS)) {
+    if (--M.st <= 0 || (!M.net && hit(B_CROSS))) {
       M.half = 2; M.hf = 0; M.dir[1] = -1; M.dir[2] = 1;
       for (int k = 0; k < M.np; k++) M.pl[k].sta = fminf(1.0f, M.pl[k].sta + 0.35f);
       startKickoff(2);
     }
     return;
   } else if (M.state == ST_FULL) {
-    if (hit(B_CROSS) || hit(B_START)) finishMatch();
+    if (hitRaw(B_CROSS) || hitRaw(B_START)) finishMatch();
     return;
   }
 
@@ -1206,10 +1284,11 @@ void updateMatch(void) {
     if (M.training) { for (int k = 0; k < M.np; k++) if (M.pl[k].t == 1) M.ctrl = &M.pl[k]; }
     else M.ctrl = nearestField(1, b->x, b->y, NULL);
   }
+  if (M.net && (!M.ctrl2 || M.ctrl2->gk || M.ctrl2->out)) M.ctrl2 = nearestField(2, b->x, b->y, NULL);
   for (int k = 0; k < M.np; k++) {
     Player *p = &M.pl[k];
     if (p->out) continue;
-    Tgt t = (p == M.ctrl) ? humanControl(p) : aiPlayer(p);
+    Tgt t = (p == M.ctrl || (M.net && p == M.ctrl2)) ? humanControlPad(p) : aiPlayer(p);
     if (M.freeze > 0) t.sf = 0;
     movePlayer(p, t.x, t.y, t.sf);
   }

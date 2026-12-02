@@ -496,7 +496,7 @@ static void sceneCup(void) {
 }
 
 /* ============================================================ MENUS */
-enum { A_CONT, A_MCONT, A_FRIENDLY, A_LEAGUE, A_CUP, A_MGR, A_PENS, A_FUTSAL, A_CHAL, A_TRAIN, A_TACT, A_STATS, A_HELP, A_OPTS, A_QUIT };
+enum { A_CONT, A_MCONT, A_FRIENDLY, A_LEAGUE, A_CUP, A_MGR, A_PENS, A_FUTSAL, A_CHAL, A_ADHOC, A_TRAIN, A_TACT, A_STATS, A_HELP, A_OPTS, A_QUIT };
 static int menuSel = 0, helpPage = 0;
 static struct { int idx, avoid, only, step, a, action; const char *title; } TS;
 static int trIdx = 0, opSel = 0, tacSel = 0;
@@ -531,7 +531,8 @@ static void teamChosen(int idx) {
 
 void onMatchEnd(int s1, int s2) {
   M.active = 0;
-  if (RES.mode != MODE_TRAIN) statsRecord(s1, s2);
+  if (RES.mode != MODE_TRAIN && !NetPlayed) statsRecord(s1, s2);
+  NetPlayed = 0;
   if (RES.chal >= 0) {
     if (RES.stars > chalBest[RES.chal]) chalBest[RES.chal] = RES.stars;
     saveExtras(); SCENE = SC_CHAL; return;
@@ -548,13 +549,13 @@ static void sceneTitle(void) {
   if (T_TITLE >= 0) plat_blit_scaled(T_TITLE, 0, 0, 460, 100, 6, 6, 280, 61, 0);
   else ctxt(30, "SUPER PIXEL SOCCER PSP", C_YELLOW, 150);
   if ((TICK / 30) % 2 == 0) ctxt(236, "PRESSIONE START", C_WHITE, 120);
-  ctxt(254, "Edicao Definitiva - jogo de fas", C_GREY, 130);
+  ctxt(254, "Edicao Definitiva - criado por " CREDIT_AUTHOR, C_GREY, 130);
   if (hit(B_START) || hit(B_CROSS)) SCENE = SC_MENU;
 }
 
 static void sceneMenu(void) {
-  static const char *labels[15] = { "CONTINUAR CARREIRA", "CONTINUAR MANAGER", "AMISTOSO", "CAMPEONATO", "COPA", "MODO MANAGER", "PENALTIS", "FUTSAL", "DESAFIOS", "TREINO", "TATICA", "RECORDES", "COMO JOGAR", "OPCOES", "SAIR" };
-  int acts[15], n = 0;
+  static const char *labels[16] = { "CONTINUAR CARREIRA", "CONTINUAR MANAGER", "AMISTOSO", "CAMPEONATO", "COPA", "MODO MANAGER", "PENALTIS", "FUTSAL", "DESAFIOS", "AD HOC (2 JOGADORES)", "TREINO", "TATICA", "RECORDES", "COMO JOGAR", "OPCOES", "SAIR" };
+  int acts[16], n = 0;
   if (saveKind) acts[n++] = A_CONT;
   if (mgrSaved()) acts[n++] = A_MCONT;
   for (int a = A_FRIENDLY; a <= A_QUIT; a++) acts[n++] = a;
@@ -586,6 +587,7 @@ static void sceneMenu(void) {
       case A_TRAIN: trIdx = 0; SCENE = SC_TRAINSEL; break;
       case A_TACT: tacSel = 0; SCENE = SC_TACTICS; break;
       case A_STATS: SCENE = SC_STATS; break;
+      case A_ADHOC: netSceneEnter(); break;
       case A_HELP: helpPage = 0; SCENE = SC_HELP; break;
       case A_OPTS: opSel = 0; SCENE = SC_OPTS; break;
       case A_QUIT: SCENE = -1; break;
@@ -870,7 +872,7 @@ static void sceneOpts(void) {
 
 static void sceneHelp(void) {
   drawBG(T_MENU); 
-  ctxt(8, helpPage == 0 ? "COMO JOGAR - CONTROLES" : (helpPage == 1 ? "COMO JOGAR - REGRAS E DICAS" : "COMO JOGAR - MECANICAS NOVAS"), C_YELLOW, 240);
+  ctxt(8, helpPage == 0 ? "COMO JOGAR - CONTROLES" : (helpPage == 1 ? "COMO JOGAR - REGRAS E DICAS" : (helpPage == 2 ? "COMO JOGAR - MECANICAS NOVAS" : "CREDITOS")), C_YELLOW, 240);
   static const char *p0[] = {
     "DIRECIONAL / ANALOGICO   mover o jogador", "X (com bola)   passe rasteiro na direcao",
     "[] (com bola)   passe alto (lob)", "O (segure e solte)   chute com forca",
@@ -889,11 +891,17 @@ static void sceneHelp(void) {
     "espaco a frente do companheiro que corre.", "L + O (segure e solte)   CHUTE COLOCADO: sai fora",
     "da trave e faz a curva (barra azul). Menos forca.", "BOLA ALTA perto de um jogador = CABECEIO. Segure",
     "O para cabecear ao gol ou X para passar de cabeca.", "L (sem bola) tambem troca de jogador. Cruze com []." };
-  const char **pg = helpPage == 0 ? p0 : (helpPage == 1 ? p1 : p2);
+  static const char *p3[] = {
+    "SUPER PIXEL SOCCER PSP", "Edicao Definitiva - jogo de fas",
+    "", "CRIADOR:  " CREDIT_AUTHOR,
+    "CANAL:    " CREDIT_CHANNEL, "",
+    "Ideias, sprites, estadios, times e testes:", CREDIT_AUTHOR,
+    "Programacao e ferramentas: Claude (Anthropic).", "Obrigado por jogar e por apoiar o canal!" };
+  const char **pg = helpPage == 0 ? p0 : (helpPage == 1 ? p1 : (helpPage == 2 ? p2 : p3));
   for (int i = 0; i < 10; i++) txt(26, 30 + i * 18, pg[i], (i % 2 == 0) ? C_WHITE : C_GREY);
   ctxt(232, "ESQ/DIR muda a pagina    TRIANGULO volta", C_GREY, 240);
-  if (hit(B_RIGHT)) helpPage = (helpPage + 1) % 3;
-  if (hit(B_LEFT)) helpPage = (helpPage + 2) % 3;
+  if (hit(B_RIGHT)) helpPage = (helpPage + 1) % 4;
+  if (hit(B_LEFT)) helpPage = (helpPage + 3) % 4;
   if (hit(B_TRIANGLE) || hit(B_CROSS)) SCENE = SC_MENU;
 }
 
@@ -930,6 +938,7 @@ void game_init(void) {
   T_ATLAS2 = plat_load_tex("gfx/atlas2.png");
   T_ATLAS3 = plat_load_tex("gfx/atlas3.png");
   T_RING = plat_load_tex("gfx/pitch_ring.png");
+  T_ATLAS4 = plat_load_tex("gfx/atlas4.png");
   T_BG[0] = plat_load_tex_fast("gfx/bg_field.png");
   T_BG_COURT = plat_load_tex_fast("gfx/bg_court.png");
   T_MENU = plat_load_tex_fast("gfx/menu.png");
@@ -976,7 +985,8 @@ void game_frame(void) {
     case SC_TEAMSEL: sceneTeamSel(); break;
     case SC_TRAINSEL: sceneTrainSel(); break;
     case SC_OPTS: sceneOpts(); break;
-    case SC_MATCH: sceneMatch(); break;
+    case SC_MATCH: if (M.net) netMatchFrame(); else sceneMatch(); break;
+    case SC_NET: sceneNet(); break;
     case SC_RESULT: sceneResult(); break;
     case SC_PENS: scenePens(); break;
     case SC_LEAGUE: sceneLeague(); break;

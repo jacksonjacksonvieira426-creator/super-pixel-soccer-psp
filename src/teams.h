@@ -1,5 +1,8 @@
 #ifndef TEAMS_H
 #define TEAMS_H
+/* creditos: troque aqui o nome do canal se for diferente do @ */
+#define CREDIT_AUTHOR "@jacksonjkgamer"
+#define CREDIT_CHANNEL "@jacksonjkgamer"
 #define NTEAMS 38
 #define NCLUBS 36
 #define T_LENDAS 36

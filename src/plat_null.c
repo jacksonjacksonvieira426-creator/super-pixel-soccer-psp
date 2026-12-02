@@ -24,3 +24,8 @@ void plat_snd_stop(int id) {}
 unsigned plat_ticks(void) { return 0; }
 void plat_delay(unsigned ms) {}
 int plat_quit_requested(void) { return SCENE == -1; }
+__attribute__((weak)) int plat_net_open(void) { return 0; }
+__attribute__((weak)) int plat_net_status(void) { return 0; }
+__attribute__((weak)) int plat_net_send(const void *b, int n) { (void)b; return n; }
+__attribute__((weak)) int plat_net_recv(void *b, int m) { (void)b; (void)m; return 0; }
+__attribute__((weak)) void plat_net_close(void) {}

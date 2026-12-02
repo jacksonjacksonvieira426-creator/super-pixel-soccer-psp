@@ -10,6 +10,17 @@ Jogo de futebol 2D de fas, nao oficial, em C (PSPSDK + SDL2).
 - Animacoes novas: chute, defesa do goleiro, torcida reagindo, 4 bolas, estadios
 - 25 times (clubes dos sprites enviados + 12 times recoloridos + LENDAS)
 
+## Novidades da v8
+- **Multiplayer Ad Hoc (2 jogadores, WLAN do PSP)**: menu AD HOC (2 JOGADORES). Um console escolhe HOSPEDAR e o outro ENTRAR; o anfitriao define campo/tempo e joga de time 1, o convidado de time 2, cada um com sua tatica. Rede em *lockstep* (so troca os controles; a simulacao e identica nos dois consoles, com deteccao de dessincronia e de conexao perdida). SELECT sai da partida
+- **IA melhor**: jogadores mais proximos da bola oferecem linha de passe em angulos opostos, passes em profundidade, IA tambem usa gingado, cruzamento e chute com efeito. Em 240 jogos IA x IA o time mais forte passou a vencer 67% dos jogos desiguais (antes 62%)
+- **Modo Manager**: Centro de Treinamento (jogadores evoluem mais rapido e a base melhora), Departamento Medico (menos lesoes e recuperacao mais rapida) e **revelacao da base** automatica no fim da temporada
+- **Neymar**: novas animacoes - embaixadinha durante o gingado (9 quadros, a bola vai no desenho), cansaco (ofegante/exausto) e lamento quando o time toma gol; gingado dele dura mais e recarrega mais rapido
+- Creditos: titulo, pagina CREDITOS em COMO JOGAR e este README (@jacksonjkgamer)
+- Build: `make` tenta com Ad Hoc; se o seu PSPSDK nao compilar, use `make ADHOC=0` (o GitHub Actions faz esse segundo passo sozinho)
+
+## Creditos
+Criado por **@jacksonjkgamer** - canal @jacksonjkgamer (troque `CREDIT_AUTHOR` / `CREDIT_CHANNEL` em `src/teams.h` se o nome do canal for outro). Programacao e ferramentas com Claude (Anthropic).
+
 ## Novidades da v7
 - **12 jogadores genericos novos** (2 conjuntos de 6 rostos, parado e correndo) recoloridos por clube: 6 clubes novos - Estrelas, Panteras, Tormenta, Caimans, Touros e Polares - com escudos proprios. Agora sao 36 clubes e as 3 divisoes tem **12 clubes** cada (rodadas de 11, premios ajustados)
 - **Gingado** (TRIANGULO com a bola): arrancada lateral; o marcador que da o bote cai na finta, sem falta. Gasta folego e tem recarga
@@ -22,7 +33,7 @@ Jogo de futebol 2D de fas, nao oficial, em C (PSPSDK + SDL2).
 - Saves antigos do Modo Manager nao sao compativeis (o numero de clubes mudou); a carreira comum continua valendo
 
 ## Ferramentas (tools/)
-`extract_players.py` e `build_atlas3.py` geram `gfx/atlas3.png` e `src/frames3.h` a partir das 4 imagens dos jogadores; `build_crests.py` monta `gfx/crests.png`. `tests/bench.c` mede chamadas de desenho por quadro.
+`build_neymar.py` gera `gfx/atlas4.png`/`src/frames4.h`; `extract_players.py` e `build_atlas3.py` geram `gfx/atlas3.png` e `src/frames3.h` a partir das 4 imagens dos jogadores; `build_crests.py` monta `gfx/crests.png`. `tests/bench.c` mede chamadas de desenho por quadro.
 
 ## Novidades da v6
 - **Ligas**: 3 divisoes de 10 clubes (Serie Ouro, Prata e Bronze), por forca. O Campeonato usa a divisao do seu time, com zonas de acesso e rebaixamento

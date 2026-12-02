@@ -39,7 +39,7 @@ typedef struct { int r, g, b, a; } Col;
 #define C_ORANGE COL(255,160,40,255)
 
 enum { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_CROSS, B_CIRCLE, B_SQUARE, B_TRIANGLE, B_L, B_R, B_START, B_SELECT };
-enum { SC_TITLE, SC_MENU, SC_TEAMSEL, SC_TRAINSEL, SC_OPTS, SC_MATCH, SC_RESULT, SC_PENS, SC_LEAGUE, SC_CUP, SC_TACTICS, SC_MGR, SC_HELP, SC_PREMATCH, SC_CHAL, SC_STATS };
+enum { SC_TITLE, SC_MENU, SC_TEAMSEL, SC_TRAINSEL, SC_OPTS, SC_MATCH, SC_RESULT, SC_PENS, SC_LEAGUE, SC_CUP, SC_TACTICS, SC_MGR, SC_HELP, SC_PREMATCH, SC_CHAL, SC_STATS, SC_NET };
 enum { ST_KICK, ST_PLAY, ST_GOAL, ST_HALF, ST_FULL, ST_FOUL, ST_REPLAY };
 enum { MODE_FRIENDLY, MODE_LEAGUE, MODE_CUP, MODE_TRAIN };
 enum { PM_MAIN, PM_TACTIC, PM_SUBS };
@@ -78,7 +78,9 @@ typedef struct {
   Tac tac[3];
   int subsLeft, goalsBy[MAXP + 2];
   Player pl[MAXP];
-  Player *ctrl;
+  Player *ctrl, *ctrl2;                   /* ctrl2: jogador humano do time 2 (Ad Hoc) */
+  int net, localTeam;                     /* partida em rede: 1 = lockstep ativo; time controlado neste console */
+  float charge2; int curve2;
   Ball ball;
 } Match;
 
@@ -95,7 +97,7 @@ extern int LEAGUE_OF[NTEAMS];
 extern const char *LEAGUE_NAMES[3];
 void initLeagues(void);
 void drawCrest(int team, float x, float y, int size);
-extern int T_ATLAS3, T_RING;
+extern int T_ATLAS3, T_ATLAS4, T_RING;
 extern int T_ATLAS, T_ATLAS2, T_BG[14], T_STAND, T_BG_COURT, T_TITLE, T_FONT, T_COACH, T_MENU, T_CROWD[4];
 #define T_BG_FIELD T_BG[0]
 extern int S_KICK, S_WHISTLE, S_GOAL, S_POST, S_CHEER, S_MUSIC, S_AMB;
@@ -115,6 +117,15 @@ void readPad(void);
 int hit(int b);
 int held(int b);
 void dirInput(float *dx, float *dy);
+int hitRaw(int b);
+void simSeed(unsigned s);
+unsigned rnd32(void);
+void netPads(unsigned in1, unsigned in2);
+unsigned netPackLocal(void);
+void newNetMatch(int t1, int t2, const Tac *tac1, int form1, const Tac *tac2, int form2, unsigned seed, const int str[2]);
+void netEndMatch(void);
+unsigned stateHash(void);
+Player *localCtrl(void);
 float clampf(float v, float a, float b);
 int clampi(int v, int a, int b);
 float rndf(float a, float b);
@@ -144,6 +155,10 @@ void startMatchPenalty(int att);
 void newMatch(int t1, int t2, int futsal, int training, int trainKit, int mode);
 void setFieldSize(int big);
 void sceneMatch(void);
+void sceneNet(void);
+void netSceneEnter(void);
+void netMatchFrame(void);
+extern int NetPlayed;
 void updateMatch(void);
 void onMatchEnd(int s1, int s2);
 void drawMatchView(void);
@@ -165,6 +180,7 @@ typedef struct {
   MPl market[8]; int nmarket;
   int injuries, trophies[5], lastPrize, lastIncome, lastWages, boardGoal, scorerBest;
   int league, conf, stadium, sponsor, failed, fired, leagueOf[NTEAMS], seasonsPlayed, news;
+  int ct, med;                            /* nivel do Centro de Treinamento e do Departamento Medico (1..5) */
 } Mgr;
 extern Mgr MGR;
 int mgrAssign(int slot, int role, int *nameIdx, float *pace, float *shot, float *defn, int *roster);

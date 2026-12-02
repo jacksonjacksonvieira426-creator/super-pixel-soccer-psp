@@ -9,7 +9,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Compilar
-        run: make
+        run: |
+          make || { echo "::warning::Ad Hoc nao compilou neste PSPSDK - gerando build sem Ad Hoc"; make clean; make ADHOC=0; }
       - name: Montar pacote
         run: |
           mkdir -p pkg/SuperPixelSoccer

@@ -124,6 +124,17 @@ int main(void) {
     int hd0 = dbgHeaders; clearBtn(); step();
     CHECK(dbgHeaders == hd0, "bola rasteira nao deve ser cabeceada");
   }
+  /* Neymar: gingado mais longo e recarga menor que um jogador comum */
+  setup(1);
+  {
+    Player *h = &M.pl[10]; onlyHuman(h);
+    h->x = 300; h->y = 300; h->fx = 1; h->fy = 0; h->sta = 1; M.ball.owner = h;
+    h->kit = KIT_NEYMAR;
+    clearBtn(); TEST_BTN[B_TRIANGLE] = 1; step();
+    CHECK(h->skill >= 24 && h->skillcd <= 56, "gingado do Neymar (skill=%d recarga=%d)", h->skill, h->skillcd);
+    CHECK(T_ATLAS4 >= 0, "atlas4 do Neymar nao carregou");
+    CHECK(NF_COUNT == 14, "quadros do Neymar: %d", NF_COUNT);
+  }
   printf("cabeceios=%d gingados=%d dribles=%d cruzamentos=%d profundidade=%d\n", dbgHeaders, dbgSkills, dbgDodges, dbgCrosses, dbgThrough);
   printf(fails ? "mecanicas: %d FALHAS\n" : "mecanicas ok\n", fails);
   return fails ? 1 : 0;

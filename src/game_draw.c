@@ -202,6 +202,7 @@ void drawMatchView(void) {
       Ball *b = &M.ball;
       toScreen(b->x, b->y, &sx, &sy);
       if (sx < -20 || sx > SW + 20 || sy < -20 || sy > SH + 60) continue;
+      if (b->owner && b->owner->kit == KIT_NEYMAR && b->owner->skill > 0 && !b->owner->gk && T_ATLAS4 >= 0) continue;   /* a bola vai no desenho da embaixadinha */
       float sc = spriteScale(b->y);
       drawFrameS(FR_SHADOW, sx, sy + 1, sc);
       drawFrameS(FR_BALL, sx, sy - b->z * 0.55f * sc, sc);
@@ -220,23 +221,35 @@ void drawMatchView(void) {
       if (p->skill > 0 && !p->gk) { fi = 1 + ((p->skill / 3) % 2); hop = 2.0f * sc; }
       if (p->ha > 0) { fi = 3; hop = sinf((18 - p->ha) / 18.0f * 3.1416f) * 7.0f * sc; }
       if (M.state == ST_GOAL && p == M.ball.lastp && p->t == M.scorer && !p->gk) { fi = 4; hop = fabsf(sinf(M.st * 0.22f)) * 7.0f * sc; }
-      drawKitS(p->kit, fi, sx, sy + oy * sc - hop, sc);
-      if (p == M.ctrl && M.state != ST_GOAL) drawFrameS(FR_ARROW, sx, sy - 5 * sc + (M.hf / 8) % 2, sc);
+      int nf = -1;                                  /* extras do Neymar: embaixadinha no gingado, cansaco e lamento */
+      if (p->kit == KIT_NEYMAR && !p->gk && T_ATLAS4 >= 0) {
+        if (M.state == ST_GOAL && p->t != M.scorer) nf = ((M.st / 24) % 2) ? NF_WORN2 : NF_WORN1;
+        else if (p->skill > 0) nf = NF_SK0 + clampi((26 - p->skill) * NF_SKILL_FRAMES / 27, 0, NF_SKILL_FRAMES - 1);
+        else if (M.state == ST_PLAY && !p->moving && p->sta < 0.18f) nf = (p->sta < 0.08f) ? NF_EXH : NF_PANT;
+      }
+      if (nf >= 0) plat_blit_scaled(T_ATLAS4, NEYX[nf][0], NEYX[nf][1], NEY_CELL, NEY_CELL, (int)(sx - 24 * sc), (int)(sy - 47 * sc + oy * sc - hop), (int)(NEY_CELL * sc), (int)(NEY_CELL * sc), 0);
+      else drawKitS(p->kit, fi, sx, sy + oy * sc - hop, sc);
+      if ((p == M.ctrl || (M.net && p == M.ctrl2)) && M.state != ST_GOAL) drawFrameS(FR_ARROW, sx, sy - 5 * sc + (M.hf / 8) % 2, sc);
     }
   }
-  if (M.ctrl && M.charge > 0) {
-    float sx, sy; toScreen(M.ctrl->x, M.ctrl->y, &sx, &sy);
-    box((int)sx - 15, (int)sy + 3, 30, 4, C_BLACK);
-    box((int)sx - 14, (int)sy + 4, (int)(28 * M.charge), 2, M.curve ? COL(90, 200, 255, 255) : ((M.charge > 0.85f) ? C_RED : C_GREEN));
+  for (int tt = 1; tt <= 2; tt++) {
+    Player *cp = (tt == 1) ? M.ctrl : (M.net ? M.ctrl2 : NULL);
+    float ch = (tt == 1) ? M.charge : M.charge2; int cvx = (tt == 1) ? M.curve : M.curve2;
+    if (cp && ch > 0) {
+      float sx, sy; toScreen(cp->x, cp->y, &sx, &sy);
+      box((int)sx - 15, (int)sy + 3, 30, 4, C_BLACK);
+      box((int)sx - 14, (int)sy + 4, (int)(28 * ch), 2, cvx ? COL(90, 200, 255, 255) : ((ch > 0.85f) ? C_RED : C_GREEN));
+    }
   }
-  if (M.ctrl && M.state != ST_GOAL) {
+  Player *lc = localCtrl();
+  if (lc && M.state != ST_GOAL) {
     char nb[48];
-    snprintf(nb, sizeof nb, "#%d %s", M.ctrl->i, playerName(M.ctrl));
+    snprintf(nb, sizeof nb, "#%d %s", lc->i, playerName(lc));
     int w = (int)strlen(nb) * 8 + 8;
     box(4, 252, w, 19, COL(0, 0, 0, 150));
     txt(8, 253, nb, C_WHITE);
     box(8, 265, w - 8, 3, C_BLACK);
-    box(8, 265, (int)((w - 8) * M.ctrl->sta), 3, (M.ctrl->sta > 0.4f) ? C_GREEN : C_RED);
+    box(8, 265, (int)((w - 8) * lc->sta), 3, (lc->sta > 0.4f) ? C_GREEN : C_RED);
   }
   if (M.big) drawMinimap();
   drawHUD();

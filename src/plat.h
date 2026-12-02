@@ -22,5 +22,11 @@ void plat_snd_stop(int id);
 unsigned plat_ticks(void);
 void plat_delay(unsigned ms);
 int  plat_quit_requested(void);
+/* Ad Hoc (WLAN do PSP). Em builds sem Ad Hoc, plat_net_open devolve 0. */
+int  plat_net_open(void);               /* 1 = iniciou a conexao ao grupo, 0 = indisponivel */
+int  plat_net_status(void);             /* 0 fechado, 1 conectando, 2 pronto, -1 erro */
+int  plat_net_send(const void *buf, int n);
+int  plat_net_recv(void *buf, int max); /* bytes recebidos ou 0 */
+void plat_net_close(void);
 
 #endif

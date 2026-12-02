@@ -5,7 +5,7 @@ extern int TEST_BTN[12]; extern int TEST_AX, TEST_AY; extern long TEST_BLITS, TE
 static void frame(void) { game_frame(); }
 int main(void) {
   game_init();
-  long frames = 0; int seen[16] = {0};
+  long frames = 0; int seen[20] = {0};
   for (int seed = 1; seed <= 6; seed++) {
     srand(seed); SCENE = SC_TITLE; OPT.big = (seed % 2 == 0);
     for (long f = 0; f < 250000; f++) {
